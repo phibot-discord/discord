@@ -4,12 +4,13 @@ discord:
   clientId: ""
   # Slash commands: "global" or a guild id for faster iteration
   guildId: ""
+  adminGuildId: "862922438182567976"
   # Gateway shards: auto (Discord's recommendation) or an integer
   shards: auto
   # true = one process per shard (ShardingManager). false = all shards in this process
   shardProcesses: true
 
-# Discord user ids that can use /bot admin commands and /phi admin …
+# Discord user ids that can use the /admin commands
 admins:
   - ""
 
@@ -19,7 +20,7 @@ kv:
   namespaceId: ""
   apiToken: ""
 
-# Jackets come from the local clone made by `/phi admin downill`
+# Jackets come from the local clone made by `/admin phi downill`
 # (phi-assets/original_ill); avatars and icons are bundled in phi-assets/html.
 # Optional: set bucket (and its public domain) to fill in anything missing
 # locally from the WebUI's R2 bucket, and to share finished cards with the web.

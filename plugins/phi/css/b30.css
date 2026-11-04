@@ -37,7 +37,6 @@
 .accLower path {
 	fill: #ffe566 !important;
 }
-/* b30AvgKind "rank": "#3,611 / 70,388 · Top 5.1%" (score-avg applyRowRanks) */
 .accRank {
 	--bkgColor: rgba(8, 12, 19, 0.86);
 	--lineColor: #62d2ff;
@@ -54,21 +53,15 @@
 	line-height: 17px !important;
 	white-space: nowrap !important;
 }
-/* Margins, not gap: the badge ignores flex gap */
 .accRank .accRankOf {
 	margin-left: 4px !important;
 }
 .accRank .accRankPct {
 	margin-left: 9px !important;
 }
-/* A ±0.05 badge showing only its share: right after the tag */
 .accRank .accRankPct.accRankLead {
 	margin-left: 0 !important;
 }
-/*
- * Rank badges above the tile: all records where one .accAvg would sit; ±0.05 on
- * the song panel itself (.info-* sit at right: 4%, top: 5px), clear of the jacket
- */
 .accRanks {
 	position: absolute !important;
 	top: -14px !important;
@@ -87,11 +80,6 @@
 	left: auto !important;
 	flex: none !important;
 }
-/*
- * Sits on the panel's top edge (5px, less its own 17px, from the row's -14px),
- * flush with its right side; a solid edge in the badge's own colour, like the
- * panel's 3px border
- */
 .accRanks .accAvg.accRankBand.clip-box {
 	position: absolute !important;
 	top: 2px !important;
@@ -101,7 +89,6 @@
 	border-right: 3px solid var(--lineColor) !important;
 	clip-path: polygon(100% 0, 100% 100%, 0 100%, 5px 0) !important;
 }
-/* Set per badge by setup.ts fitRankBadges when it would not fit its place */
 .accRanks .accRank.rank-px-11 p {
 	font-size: 11px !important;
 }

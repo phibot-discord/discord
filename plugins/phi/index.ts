@@ -1,3 +1,13 @@
+import { loadIllLevels } from "../../src/ill-levels.ts";
+import {
+	type ProgressSnap,
+	progressSnapHtml,
+	SNAP_PROGRESS,
+	SNAP_TARGETS,
+	SNAP_W,
+	type TargetsSnap,
+	targetsSnapHtml,
+} from "../../src/render/snapshot.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { type CardKind, isCardKind } from "../../src/card-kinds.ts";
@@ -118,20 +128,6 @@ function polishCardHtml(
 		html.includes("rks_line") && html.includes("record_box")
 			? cssLink("update.css")
 			: "",
-		// Bot-only legacy templates (the WebUI no longer ships them)
-		html.includes("full-box") && html.includes("left-mid")
-			? cssLink("userinfo-old.css")
-			: "",
-		html.includes("changeTag") ||
-		html.includes("descTip") ||
-		html.includes("hisb30")
-			? cssLink("hisb30.css")
-			: "",
-		html.includes("list_box") ? cssLink("listcard.css") : "",
-		html.includes("setting-group") ? cssLink("myset.css") : "",
-		html.includes('class="song song_') ? cssLink("chap.css") : "",
-		html.includes("progress_bar-in-phi") ? cssLink("lvsco.css") : "",
-		html.includes("Constant Table") ? cssLink("tablecard.css") : "",
 	].join("");
 	let out = html.replace(/<title>[^<]*<\/title>/gi, "<title>phi</title>");
 	out = stripInlineFilters(out);
@@ -153,7 +149,6 @@ function polishCardHtml(
 	out = wrapB30Info(out);
 	out = shrinkSongTitles(out);
 	out = fitRankBadges(out);
-	out = layoutHistoryB30(out);
 	out = layoutInfoPanels(out);
 	out = layoutUpdateCard(out);
 	out = polishSvgCharts(out);
@@ -553,137 +548,6 @@ function closeDiv(html: string, openIdx: number) {
 	return i;
 }
 
-/* ---- Bot only: the legacy historyB30 card (`/phi score hisb30 style:legacy`) ---- */
-
-function hisb30PackLines(songCounts: number[]) {
-	const wideN = knobNum("--hisb30-wide-row-songs", 4);
-	const lines: number[][] = [];
-	let cur: number[] = [];
-	let slots = 0;
-	songCounts.forEach((n, i) => {
-		const need = n >= wideN ? 2 : 1;
-		if (slots && slots + need > 2) {
-			lines.push(cur);
-			cur = [];
-			slots = 0;
-		}
-		cur.push(i);
-		slots += need;
-		if (slots >= 2) {
-			lines.push(cur);
-			cur = [];
-			slots = 0;
-		}
-	});
-	if (cur.length) lines.push(cur);
-	return lines;
-}
-
-function hisb30RowMinHeight(n: number, wide: boolean) {
-	const minH = knobNum("--hisb30-row-min-height", 230);
-	if (!wide) return minH;
-	const cols = knobNum("--hisb30-wide-cols", 4);
-	const jacketLines = Math.max(1, Math.ceil(n / Math.max(cols, 1)));
-	return Math.max(
-		minH,
-		knobNum("--hisb30-songs-margin-top", 68) +
-			knobNum("--hisb30-songs-pad", 20) * 2 +
-			jacketLines *
-				(knobNum("--hisb30-ill-height", 90) +
-					knobNum("--hisb30-song-gap-y", 30)) +
-			knobNum("--hisb30-row-pad-bottom", 24),
-	);
-}
-
-function styleHisb30Tags(html: string) {
-	const openRe = /<div class="tag-box">/g;
-	let tagged = "";
-	let last = 0;
-	for (;;) {
-		const m = openRe.exec(html);
-		if (!m) break;
-		const start = m.index;
-		const end = closeDiv(html, start);
-		const inner = html.slice(start + m[0].length, end - 6);
-		let idx = 0;
-		const body = inner.replace(
-			/<div class="changeTag ([^"]+)">/g,
-			(_t, cls: string) => {
-				const n = idx++;
-				return `<div class="changeTag ${cls} tag-${n}">`;
-			},
-		);
-		tagged += `${html.slice(last, start)}<div class="tag-box">${body}</div>`;
-		last = end;
-		openRe.lastIndex = end;
-	}
-	return tagged + html.slice(last);
-}
-
-function styleHisb30Row(rowHtml: string, songCount: number) {
-	const color = /--row-color:\s*([^;"'\s]+)/.exec(rowHtml)?.[1] || "#00aaff";
-	const wide = songCount >= knobNum("--hisb30-wide-row-songs", 4);
-	const kind = wide ? "his-wide" : "his-short";
-	const minH = hisb30RowMinHeight(songCount, wide);
-	const songsMin = Math.max(
-		160,
-		minH - knobNum("--hisb30-songs-margin-top", 68),
-	);
-	let row = rowHtml.replace(
-		/<div class="row" style="--row-color:\s*([^"]+)">\s*<div class="date-box">\s*<div class="upLine"><\/div>\s*<div class="midCirc">\s*<div class="circInner"><\/div>\s*<\/div>\s*<div class="downLine"><\/div>/,
-		`<div class="row ${kind}" style="--row-color:${color};min-height:${minH}px;">` +
-			`<div class="date-box">` +
-			`<div class="upLine" style="background-color:${color};"></div>` +
-			`<div class="midCirc">` +
-			`<div class="circInner" style="background-color:${color};"></div>` +
-			`</div>` +
-			`<div class="downLine" style="background-color:${color};"></div>`,
-	);
-	row = row.replace(
-		/<div class="songs-box">/,
-		`<div class="songs-box" style="min-height:${songsMin}px;">`,
-	);
-	row = row.replace(
-		/<div class="row-date">\s*<p>([^<]*)<\/p>\s*<div class="underLine"><\/div>/,
-		`<div class="row-date"><p>$1</p><div class="underLine" style="background-color:${color};"></div>`,
-	);
-	return styleHisb30Tags(row);
-}
-
-function layoutHistoryB30(html: string) {
-	if (
-		!html.includes("changeTag") &&
-		!html.includes("descTip") &&
-		!html.includes("main-box")
-	)
-		return html;
-	const mainM = /<div class="main-box"[^>]*>/.exec(html);
-	if (!mainM) return html;
-	const mainStart = mainM.index;
-	const innerStart = mainStart + mainM[0].length;
-	const mainEnd = closeDiv(html, mainStart);
-	const inner = html.slice(innerStart, mainEnd - 6);
-	const rows: string[] = [];
-	const rowOpenRe = /<div class="row" style="--row-color:/g;
-	for (;;) {
-		const m = rowOpenRe.exec(inner);
-		if (!m) break;
-		const end = closeDiv(inner, m.index);
-		rows.push(inner.slice(m.index, end));
-		rowOpenRe.lastIndex = end;
-	}
-	if (!rows.length) return html;
-	const counts = rows.map((r) => (r.match(/class="s-song"/g) || []).length);
-	const styled = rows.map((r, i) => styleHisb30Row(r, counts[i]!));
-	const packed = hisb30PackLines(counts);
-	const lines = packed.map((idxs, lineI) => {
-		const tuck = lineI === 0 ? "" : " his-tuck";
-		const body = idxs.map((i) => styled[i]!).join("");
-		return `<div class="his-line${tuck}">${body}</div>`;
-	});
-	return `${html.slice(0, innerStart)}${lines.join("")}${html.slice(mainEnd - 6)}`;
-}
-
 function decodeHtmlText(raw: string) {
 	return raw
 		.replace(/&amp;/g, "&")
@@ -788,10 +652,6 @@ function layoutUpdateCard(html: string) {
 		},
 	);
 	out = out.replace(
-		/<div class="songsinfo">/g,
-		`<div class="songsinfo" style="height:32px;width:135px;flex:none;margin-top:auto;position:relative;background:rgba(0,0,0,0.78);display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;padding:2px 4px;box-sizing:border-box;">`,
-	);
-	out = out.replace(
 		/<div class="songsinfo_ed">/g,
 		`<div class="songsinfo_ed" style="height:32px;width:135px;flex:none;margin-top:auto;position:relative;background:rgba(255,217,0,0.78);display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;padding:2px 4px;box-sizing:border-box;">`,
 	);
@@ -837,16 +697,6 @@ function layoutUpdateCard(html: string) {
 const TEMPLATE_WIDTH: Record<string, number> = {
 	userinfo: 1920,
 	update: 800,
-	// Bot-only legacy templates
-	"userinfo-old": 1800,
-	score: 1920,
-	list: 800,
-	lvsco: 2400,
-	chap: 2048,
-	table: 960,
-	userSetting: 1080,
-	historyB30: 1200,
-	suggest: 1200,
 };
 
 const TEMPLATE_MAX_RATIO: Record<string, number> = {
@@ -880,7 +730,7 @@ async function setupPhi(app: App) {
 
 	if (!existsSync(join(illDir(), "illLow")) && !r2Ready()) {
 		logger.warn(
-			"chart illustrations missing — run /phi admin downill (cards render without jackets until then)",
+			"chart illustrations missing — run /admin phi downill (cards render without jackets until then)",
 		);
 	}
 	// Catalog: bundled files + live levels from KV (and R2 when configured); re-index aliases on change
@@ -905,11 +755,32 @@ async function setupPhi(app: App) {
 		const rt = await bootPhiRuntime(app);
 		app.service("phi.runtime", rt);
 		runtime = rt;
+		const levels = () =>
+			loadIllLevels().then((map) => rt.getInfo.setIllLevels(map));
+		await levels();
+		onCatalogReload(() => void levels());
 	} catch (err) {
 		logger.error(
 			`phi runtime failed: ${err instanceof Error ? err.message : err}`,
 		);
 	}
+
+	app.template(
+		defineTemplate({
+			id: SNAP_PROGRESS,
+			width: SNAP_W,
+			format: "png",
+			html: (raw) => progressSnapHtml(raw as ProgressSnap),
+		}),
+	);
+	app.template(
+		defineTemplate({
+			id: SNAP_TARGETS,
+			width: SNAP_W,
+			format: "png",
+			html: (raw) => targetsSnapHtml(raw as TargetsSnap),
+		}),
+	);
 
 	const scale = app.config.render.scale || 1;
 	const pages = artPages(join(resources, "html"));
@@ -929,14 +800,7 @@ async function setupPhi(app: App) {
 					TEMPLATE_WIDTH[tpl] ||
 					TEMPLATE_WIDTH[kind] ||
 					width,
-				format: [
-					"b19",
-					"update",
-					"userinfo",
-					"song",
-					"historyB30",
-					"score",
-				].includes(kind)
+				format: ["b19", "update", "userinfo", "song"].includes(kind)
 					? "jpeg"
 					: format,
 				quality,
@@ -981,7 +845,7 @@ async function setupPhi(app: App) {
 						_imgPath: `${res}/html/otherimg/`,
 						...data,
 						locale,
-						lang: locale === "zh" ? "zh-cn" : "en",
+						lang: locale === "zh" ? "zh-cn" : locale === "ja" ? "ja" : "en",
 						t,
 						tips,
 						theme: screenshotTheme(d.theme),

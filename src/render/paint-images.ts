@@ -1,4 +1,5 @@
 import sharp from "sharp";
+import { poolAll } from "../pool.ts";
 
 /** Song tiles are ~95px CSS (~190px at 2×). 640px is still oversampled */
 export const TILE_MAX_EDGE = 640;
@@ -16,15 +17,12 @@ export function maxEdgeFor(src: string) {
 	return BG_SRC.test(src) ? BG_MAX_EDGE : TILE_MAX_EDGE;
 }
 
-/**
- * Jackets are shared by every card, so the decode + downscale result is kept
- * per source. Keyed by src + byte length (disk assets are immutable per stamp)
- */
+/** Jackets are shared by every card; keyed by src + byte length (disk assets are immutable per stamp) */
 const fitted = new Map<string, Uint8Array>();
 const FITTED_MAX_BYTES = 64 * 1024 * 1024;
 let fittedBytes = 0;
 
-/** Inline `data:` images are unique per card (radar plot); only file-backed sources are worth keeping */
+/** Inline `data:` images are unique per card (radar plot), so not worth keeping */
 function fitKey(image: PaintImage): string | undefined {
 	if (/^data:/i.test(image.src)) return;
 	return `${image.src}|${image.data.byteLength}`;
@@ -50,28 +48,19 @@ export async function fitPaintImages(
 ): Promise<PaintImage[]> {
 	if (!images.length) return images;
 	const out = new Array<PaintImage>(images.length);
-	let next = 0;
-	const workers = Math.min(8, images.length);
-	await Promise.all(
-		Array.from({ length: workers }, async () => {
-			for (;;) {
-				const i = next++;
-				const image = images[i];
-				if (!image) return;
-				const key = fitKey(image);
-				const hot = key ? fitted.get(key) : undefined;
-				if (key && hot) {
-					fitted.delete(key);
-					fitted.set(key, hot);
-					out[i] = hot === image.data ? image : { ...image, data: hot };
-					continue;
-				}
-				const done = await fitOne(image);
-				if (key) rememberFitted(key, done.data);
-				out[i] = done;
-			}
-		}),
-	);
+	await poolAll(images, 8, async (image, i) => {
+		const key = fitKey(image);
+		const hot = key ? fitted.get(key) : undefined;
+		if (key && hot) {
+			fitted.delete(key);
+			fitted.set(key, hot);
+			out[i] = hot === image.data ? image : { ...image, data: hot };
+			return;
+		}
+		const done = await fitOne(image);
+		if (key) rememberFitted(key, done.data);
+		out[i] = done;
+	});
 	return out;
 }
 

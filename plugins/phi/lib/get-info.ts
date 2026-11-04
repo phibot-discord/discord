@@ -410,10 +410,24 @@ class GetInfo {
 		return tot;
 	}
 
-	getill(id: string, kind: "common" | "blur" | "low" = "common"): string {
+	illLevels = new Map<string, Set<string>>();
+
+	setIllLevels(levels: ReadonlyMap<string, readonly string[]>) {
+		this.illLevels = new Map(
+			[...levels].map(([id, list]) => [withDotZero(id), new Set(list)]),
+		);
+	}
+
+	getill(
+		id: string,
+		kind: "common" | "blur" | "low" = "common",
+		level?: string,
+	): string {
 		const key = withDotZero(id);
 		const sp = !this.ori_info[key] && Boolean(this.sp_info[key]);
-		return songIllPath(this.originalIll, id, kind, sp);
+		const own =
+			level && !sp && this.illLevels.get(key)?.has(level) ? level : undefined;
+		return songIllPath(this.originalIll, id, kind, sp, own);
 	}
 
 	getChapIll(name: string) {

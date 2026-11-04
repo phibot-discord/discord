@@ -33,3 +33,26 @@ test("card uploads reach Discord after undici 8 owns the global dispatcher", asy
     server.close()
   }
 })
+
+test("owner commands leave the public tree and live under /admin", async () => {
+  const { buildAdminSlash, buildSlash } = await import("./discord.ts")
+  const cmd = (plugin: string, path: string, permission?: "owner" | "admin") =>
+    ({ plugin, path, description: path, permission, execute: async () => {} }) as never
+  const commands = [cmd("phi", "score/b30"), cmd("phi", "admin/downill", "owner"), cmd("bot", "ping"), cmd("bot", "cooldown", "owner")]
+  const pub = buildSlash(commands).map(b => b.toJSON())
+  const names = pub.flatMap(b =>
+    (b.options ?? []).flatMap(o =>
+      o.type === 2 && "options" in o && o.options ? o.options.map(x => `${b.name} ${o.name} ${x.name}`) : [`${b.name} ${o.name}`],
+    ),
+  )
+  assert.deepEqual(names.sort(), ["bot ping", "phi score b30"])
+  for (const b of pub) {
+    assert.deepEqual(b.integration_types, [0, 1])
+    assert.deepEqual(b.contexts, [0, 1, 2])
+  }
+  const admin = buildAdminSlash(commands)?.toJSON()
+  assert.equal(admin?.name, "admin")
+  assert.deepEqual(admin?.contexts, [0])
+  const subs = (admin?.options ?? []).flatMap(g => ("options" in g && g.options ? g.options.map(x => `${g.name} ${x.name}`) : []))
+  assert.deepEqual(subs.sort(), ["bot cooldown", "phi downill"])
+})

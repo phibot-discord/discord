@@ -342,6 +342,43 @@ export async function listR2Keys(
 	}
 }
 
+export type R2Listed = { key: string; size: number; etag: string };
+
+export async function listR2Objects(
+	prefix: string,
+	cfg = r2Config(),
+): Promise<R2Listed[]> {
+	if (!r2WriteReady(cfg)) throw new Error("R2 write is not configured");
+	const out: R2Listed[] = [];
+	let cursor: string | undefined;
+	for (;;) {
+		const url = new URL(objectUrl(cfg, "").replace(/\/$/, ""));
+		url.searchParams.set("prefix", prefix);
+		url.searchParams.set("per_page", "1000");
+		if (cursor) url.searchParams.set("cursor", cursor);
+		const res = await cfFetch(url.toString(), {
+			headers: { Authorization: `Bearer ${cfg.apiToken}` },
+		});
+		if (!res.ok) throw new Error(`R2 list ${prefix} failed: ${res.status}`);
+		const body = (await res.json()) as {
+			result?: { key?: unknown; size?: unknown; etag?: unknown }[];
+			result_info?: { cursor?: unknown; is_truncated?: unknown };
+		};
+		for (const row of body.result ?? []) {
+			if (typeof row.key !== "string") continue;
+			out.push({
+				key: row.key,
+				size: Number(row.size) || 0,
+				etag: typeof row.etag === "string" ? row.etag.replace(/"/g, "") : "",
+			});
+		}
+		const next = body.result_info?.cursor;
+		if (body.result_info?.is_truncated !== true || typeof next !== "string")
+			return out;
+		cursor = next;
+	}
+}
+
 export async function deleteR2Object(
 	key: string,
 	cfg = r2Config(),

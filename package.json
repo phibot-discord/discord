@@ -18,13 +18,13 @@
     "fmt": "pnpx @biomejs/biome format --write"
   },
   "dependencies": {
-    "@takumi-rs/core": "2.14.0",
+    "@takumi-rs/core": "2.19.0",
     "art-template": "^4.13.4",
     "discord.js": "^14.27.0",
     "jszip": "^3.10.2",
     "qrcode": "^1.5.4",
     "sharp": "^0.35.5",
-    "takumi-js": "^2.14.0",
+    "takumi-js": "^2.19.0",
     "undici": "^8.11.2",
     "yaml": "^2.9.1"
   },

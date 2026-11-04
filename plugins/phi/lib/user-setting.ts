@@ -110,6 +110,48 @@ const COPY = {
     kinds: { b30: "B30", x30: "x30", fc30: "fc30", hisb30: "历史", info: "信息" },
     styles: { classic: "经典", table: "表格", portrait: "手机竖版", timeline: "时间线", summary: "摘要" },
   },
+  ja: {
+    avgKind: {
+      all: { title: "[0] 平均", description: "あなたの RKS に近いプレイヤーの平均精度。" },
+      top: { title: "[1] 上位 %", description: "あなたの RKS に近いプレイヤーの中での上位パーセント。" },
+      rank: { title: "[2] 順位", description: "phib19.top の記録の中での推定順位。" },
+      none: { title: "[3] オフ", description: "譜面の行に比較バッジを表示しません。" },
+    },
+    rankScopeTitle: "順位の母集団",
+    rankScopeDesc: "順位の比較用: 譜面の順位を、誰の記録の中で数えるか。",
+    rankScope: {
+      all: { title: "[0] 全記録", description: "その譜面の phib19.top 全記録の中でのあなたの順位。" },
+      band: { title: "[1] ±0.05 RKS", description: "RKS があなたと約 0.05 以内のプレイヤーの中でのあなたの順位。" },
+      both: { title: "[2] 両方", description: "譜面ごとに 2 行: 全記録、続いて RKS が約 0.05 以内のプレイヤー。" },
+    },
+    rankShowTitle: "±0.05 バッジの表示",
+    rankShowDesc: "±0.05 RKS の順位バッジに表示する内容。",
+    rankShow: {
+      place: { title: "[0] #順位 / 人数", description: "RKS が近いプレイヤーの中での順位。例: #12 / 400。" },
+      percent: { title: "[1] 上位 %", description: "RKS が近いプレイヤーの中での上位パーセント。例: 上位 3.0%。" },
+    },
+    peerWaitTitle: "照会が遅いとき",
+    peerWaitDesc: "phib19.top が遅いとき、2.5 秒でバッジが一部欠けたままカードを描画せず、最大 1 分ほど待ちます。",
+    peerWait: {
+      true: { title: "[0] すべてのバッジを待つ", description: "遅くなりますが、完全です。" },
+      false: { title: "[1] 待たない", description: "時間どおりに描画し、遅れたバッジは省きます。" },
+    },
+    statsTitle: "クリア / FC / AP の数",
+    statsDesc: "B30 / x30 / fc30 カード右上の件数。",
+    qualityTitle: "画質",
+    qualityDesc: "鮮明なカードほど描画に時間がかかります。",
+    quality: {
+      fast: { title: "[0] 高速 · 標準", description: "ピクセル数 2 倍。非常に縦長のカードは 1 倍になります。" },
+      high: { title: "[1] 高画質 · 低速", description: "レンダラーが許す限り鮮明。" },
+    },
+    backgroundTitle: "背景",
+    backgroundDesc: "`value:<曲名>` で設定。`0` でランダムに戻ります。",
+    backgroundRandom: "[0] ランダム",
+    layoutTitle: "レイアウト",
+    layoutDesc: "カードごとに保存されたレイアウト。`/phi layout` で変更できます。",
+    kinds: { b30: "B30", x30: "x30", fc30: "fc30", hisb30: "履歴", info: "情報" },
+    styles: { classic: "クラシック", table: "テーブル", portrait: "スマホ縦", timeline: "タイムライン", summary: "サマリー" },
+  },
 } satisfies Record<PhiLocale, unknown>
 
 export type SettingCopy = (typeof COPY)["en"]
@@ -170,4 +212,9 @@ export function userSettingCard(notes: UserNotes, locale: PhiLocale, backgroundS
       },
     ],
   }
+}
+
+export function userSettingText(notes: UserNotes, locale: PhiLocale, backgroundSong?: string): string {
+  const card = userSettingCard(notes, locale, backgroundSong)
+  return [`**${card.pageTitle}**`, ...card.items.map(it => `${it.title}: **${it.currentTitle}**`)].join("\n")
 }

@@ -50,9 +50,8 @@ export const STYLE_NAMES: Record<CardStyle, string> = {
   summary: "Summary",
 }
 
-/** Slash-command choices for a kind's layouts, plus any bot-only ones */
-export function styleChoices(kind: StyledKind, extra: { name: string; value: string }[] = []) {
-  return [...CARD_STYLES[kind].map(s => ({ name: STYLE_NAMES[s], value: s as string })), ...extra]
+export function styleChoices(kind: StyledKind) {
+  return CARD_STYLES[kind].map(s => ({ name: STYLE_NAMES[s], value: s as string }))
 }
 
 export const STYLE_OPTION_DESC = "Layout for this card (default: your saved one, see /phi layout)"
@@ -71,6 +70,7 @@ export type SendCardOpts = {
   /** A save the caller already refreshed (`/phi account update`) */
   got?: { rt: PhiRuntime; save: Save }
   notes?: UserNotes
+  accMin?: number
 }
 
 type Prep = {
@@ -86,6 +86,7 @@ type Prep = {
   statsOn: boolean
   style: CardStyle
   song?: { chart: string; level: SongLevel }
+  accMin?: number
   key: string
   heightId: string
   slot: CardSlot
@@ -120,6 +121,12 @@ const NOTES = {
     fellBack: "该版式绘制失败，已改用经典版式。",
     noChart: "没有找到这首歌的谱面。",
     failed: "成绩图绘制失败，请稍后再试。",
+  },
+  ja: {
+    partial: "phib19.top の一部のデータが間に合わず、このカードには含まれていません。しばらくしてからもう一度コマンドを実行すると補完されます。",
+    fellBack: "このレイアウトを描画できなかったため、クラシック版を表示しています。",
+    noChart: "その曲の譜面が見つかりませんでした。",
+    failed: "このカードを描画できませんでした。しばらくしてからもう一度お試しください。",
   },
 } satisfies Record<PhiLocale, unknown>
 
@@ -159,7 +166,11 @@ export async function sendCard(ctx: Context, kind: CardKind, opts: SendCardOpts 
     statsOn,
     style,
     // Leaderboard numbers drift without a save change: re-render a song card daily
-    extra: song ? `song:${song.chart}:${song.level}:${new Date().toISOString().slice(0, 10)}` : undefined,
+    extra: song
+      ? `song:${song.chart}:${song.level}:${new Date().toISOString().slice(0, 10)}`
+      : opts.accMin != null
+        ? `acc:${opts.accMin}`
+        : undefined,
   })
   const prep: Prep = {
     ctx,
@@ -174,6 +185,7 @@ export async function sendCard(ctx: Context, kind: CardKind, opts: SendCardOpts 
     statsOn,
     style,
     song,
+    accMin: opts.accMin,
     key: cacheKey(cardCacheKind(kind), ctx.userId, cardEtag(cardCacheParts(input, "jpeg"))),
     heightId: cardEtag(cardCacheParts(input, "height")),
     slot: cardSlot(input),
@@ -277,6 +289,7 @@ async function buildCardData(prep: Prep): Promise<Built | string> {
       showTagAnalysis: prep.tagOn,
       notes,
       peerDeadline: Date.now() + PEER_WAIT_MS - (performance.now() - prep.started),
+      ...(prep.accMin != null ? { accMin: prep.accMin } : {}),
     })
     return {
       templateId: cardStyleTemplate(kind, style) ?? "phi/b19/b19",

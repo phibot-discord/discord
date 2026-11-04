@@ -35,12 +35,12 @@ export function songIllPath(
 	id: string,
 	kind: "common" | "blur" | "low" = "common",
 	sp = false,
+	level?: string,
 ): string {
 	const png = pngName(id);
 	if (sp) return join(originalIll, "SP", png);
-	if (kind === "blur") return join(originalIll, "illBlur", png);
-	if (kind === "low") return join(originalIll, "illLow", png);
-	return join(originalIll, "ill", png);
+	const dir = kind === "blur" ? "illBlur" : kind === "low" ? "illLow" : "ill";
+	return level ? join(originalIll, dir, level, png) : join(originalIll, dir, png);
 }
 
 export function chapIllPath(originalIll: string, name: string): string {

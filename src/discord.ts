@@ -15,6 +15,7 @@ import {
   type InteractionReplyOptions,
   MessageFlags,
   ModalBuilder,
+  PermissionFlagsBits,
   Partials,
   REST,
   type RepliableInteraction,
@@ -82,13 +83,50 @@ function applyOptions(
   }
 }
 
+export const ADMIN_ROOT = "admin"
+
+export function isAdminCommand(c: Pick<LoadedCommand, "permission">) {
+  return c.permission === "admin" || c.permission === "owner"
+}
+
+export function adminSubName(c: Pick<LoadedCommand, "path">) {
+  return c.path.replace(/^admin\//, "").replace(/\//g, "-").slice(0, 32)
+}
+
+export function buildAdminSlash(commands: LoadedCommand[]) {
+  const admin = commands.filter(isAdminCommand)
+  if (!admin.length) return null
+  const root = new SlashCommandBuilder()
+    .setName(ADMIN_ROOT)
+    .setDescription("Bot admin")
+    .setIntegrationTypes(ApplicationIntegrationType.GuildInstall)
+    .setContexts(InteractionContextType.Guild)
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+  const byPlugin = new Map<string, LoadedCommand[]>()
+  for (const c of admin) byPlugin.set(c.plugin, [...(byPlugin.get(c.plugin) || []), c])
+  for (const [plugin, cmds] of byPlugin) {
+    root.addSubcommandGroup(group => {
+      group.setName(plugin.slice(0, 32).toLowerCase()).setDescription(`${plugin} admin`)
+      for (const c of cmds) {
+        group.addSubcommand(sub => {
+          sub.setName(adminSubName(c)).setDescription(c.description.slice(0, 100))
+          applyOptions(sub as never, c)
+          return sub
+        })
+      }
+      return group
+    })
+  }
+  return root
+}
+
 export function buildSlash(commands: LoadedCommand[]) {
   const builders: SlashCommandBuilder[] = []
-  for (const [plugin, cmds] of slashTree(commands)) {
+  for (const [plugin, cmds] of slashTree(commands.filter(c => !isAdminCommand(c)))) {
     const root = new SlashCommandBuilder()
       .setName(plugin.slice(0, 32).toLowerCase())
-      .setDescription(plugin === "bot" ? "Bot admin" : `${plugin} commands`)
-      .setIntegrationTypes(ApplicationIntegrationType.GuildInstall)
+      .setDescription(plugin === "bot" ? "Bot status" : `${plugin} commands`)
+      .setIntegrationTypes(ApplicationIntegrationType.GuildInstall, ApplicationIntegrationType.UserInstall)
       .setContexts(InteractionContextType.Guild, InteractionContextType.BotDM, InteractionContextType.PrivateChannel)
 
     const groups = new Map<string, LoadedCommand[]>()
@@ -153,8 +191,13 @@ function findCommand(commands: LoadedCommand[], i: Interaction): LoadedCommand |
   const plugin = i.commandName
   const group = i.options.getSubcommandGroup(false)
   const sub = i.options.getSubcommand(false)
+  if (plugin === ADMIN_ROOT) {
+    return commands.find(c => isAdminCommand(c) && c.plugin === group && adminSubName(c) === sub)
+  }
   const path = group ? `${group}/${sub}` : sub || ""
-  return commands.find(c => c.plugin === plugin && (c.path === path || c.path.replace(/\//g, "-") === sub))
+  return commands.find(
+    c => !isAdminCommand(c) && c.plugin === plugin && (c.path === path || c.path.replace(/\//g, "-") === sub),
+  )
 }
 
 function allowed(perm: Permission | undefined, isAdmin: boolean) {
@@ -568,14 +611,25 @@ export async function startDiscord(host: Host) {
   const agent = discordAgent()
   if (runsShardZero()) {
     const body = buildSlash(host.commands).map(b => b.toJSON())
+    const admin = buildAdminSlash(host.commands)?.toJSON()
+    const adminGuild = host.app.config.discord.adminGuildId
     const rest = new REST({ version: "10", agent }).setToken(token)
     await routeSlashToGateway(rest)
     if (guildId) {
-      await rest.put(Routes.applicationGuildCommands(clientId, guildId), { body })
-      logger.ok(`registered ${body.length} guild commands`)
+      const all = admin ? [...body, admin] : body
+      await rest.put(Routes.applicationGuildCommands(clientId, guildId), { body: all })
+      logger.ok(`registered ${all.length} guild commands`)
     } else {
       await rest.put(Routes.applicationCommands(clientId), { body })
       logger.ok(`registered ${body.length} global commands`)
+      if (adminGuild) {
+        try {
+          await rest.put(Routes.applicationGuildCommands(clientId, adminGuild), { body: admin ? [admin] : [] })
+          logger.ok(`registered /${ADMIN_ROOT} in guild ${adminGuild}`)
+        } catch (err) {
+          logger.warn(`admin commands not registered in guild ${adminGuild}: ${discordErrText(err)}`)
+        }
+      }
     }
   }
 

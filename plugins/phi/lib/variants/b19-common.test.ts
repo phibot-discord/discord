@@ -58,26 +58,22 @@ test("wrapLines breaks at spaces and around CJK / emoji, never before closers", 
 		"beta",
 		"gamma",
 	]);
-	// CJK breaks anywhere, but "，" never starts a line
 	const cjk = wrapLines("一二三四，五六七八", 4, 3).lines;
 	assert.ok(
 		cjk.every((line) => !line.startsWith("，")),
 		cjk.join("|"),
 	);
 	assert.equal(cjk.join(""), "一二三四，五六七八");
-	// A word wider than the line is cut mid-word
 	assert.deepEqual(
 		wrapLines("abcdefghijkl", 3, 9).lines.join(""),
 		"abcdefghijkl",
 	);
-	// Emoji are never split from their selectors
 	const emoji = wrapLines(EMOJI_TIP, 10, 99).lines;
 	assert.equal(emoji.join(""), EMOJI_TIP);
 	for (const line of emoji) {
 		assert.ok(lineEm(line) <= 10, line);
 		assert.ok(!/^[\uFE0F\u200D]/u.test(line), line);
 	}
-	// Runs of spaces collapse like HTML does
 	assert.deepEqual(wrapLines("a      b", 20, 2).lines, ["a b"]);
 	assert.deepEqual(wrapLines("", 20, 2), { lines: [], cut: false });
 });
@@ -127,7 +123,6 @@ test("every catalog tip fits both footers in two lines", () => {
 				assert.ok(lineEm(line) * fit.px <= w + 1e-6, `${w}: ${line}`);
 		}
 	}
-	// The Table footer shows every catalog tip whole
 	assert.ok(tips.every((tip) => !fitTip(tip, 800, [15, 14, 13], 2).cut));
 });
 

@@ -12,32 +12,28 @@ export function getB30AnalysisRecords(b30: {
 	phi?: LooseB30[] | unknown[];
 	b19_list?: LooseB30[] | unknown[];
 }): B30Record[] {
-	const asRow = (record: unknown): LooseB30 => record as LooseB30;
-	const phi = (b30.phi || []).slice(0, 3).map((record, index) => {
-		const row = asRow(record);
-		return row
-			? {
-					id: row.id,
-					rank: row.rank,
-					rks: Number(row.rks),
-					kind: "phi" as const,
-					slot: `P${index + 1}`,
-				}
-			: null;
-	});
-	const best = (b30.b19_list || []).slice(0, 27).map((record, index) => {
-		const row = asRow(record);
-		return row
-			? {
-					id: row.id,
-					rank: row.rank,
-					rks: Number(row.rks),
-					kind: "best" as const,
-					slot: `B${index + 1}`,
-				}
-			: null;
-	});
-	return [...phi, ...best].filter((record): record is B30Record => {
+	const rows = (
+		list: unknown[] | undefined,
+		count: number,
+		kind: B30Record["kind"],
+		prefix: string,
+	) =>
+		(list || []).slice(0, count).map((record, index) => {
+			const row = record as LooseB30;
+			return row
+				? {
+						id: row.id,
+						rank: row.rank,
+						rks: Number(row.rks),
+						kind,
+						slot: `${prefix}${index + 1}`,
+					}
+				: null;
+		});
+	return [
+		...rows(b30.phi, 3, "phi", "P"),
+		...rows(b30.b19_list, 27, "best", "B"),
+	].filter((record): record is B30Record => {
 		if (record == null || !record.id) return false;
 		return (
 			["EZ", "HD", "IN", "AT", "LEGACY"].includes(record.rank ?? "") &&
@@ -46,13 +42,28 @@ export function getB30AnalysisRecords(b30: {
 	});
 }
 
-/** Population SD: the P3 + B27 slots are the whole set that defines RKS */
-export function equivRksStddev(values: number[]): number {
+/** Population SD: by default the P3 + B27 slots are the whole set that defines RKS */
+export function equivRksStddev(
+	values: number[],
+	average = values.reduce((sum, value) => sum + value, 0) / values.length,
+): number {
 	if (values.length < 2) return 0;
-	const average = values.reduce((sum, value) => sum + value, 0) / values.length;
 	return Math.sqrt(
 		values.reduce((sum, value) => sum + (value - average) ** 2, 0) /
 			values.length,
+	);
+}
+
+/** The ± SD of a card; `excludePhi` drops P1–P3 only, so a chart in P3 and B27 keeps its B27 value */
+export function slotsStddev(
+	records: readonly Pick<B30Record, "kind" | "rks">[],
+	opts: { excludePhi?: boolean } = {},
+): number {
+	return equivRksStddev(
+		records
+			.filter((record) => !(opts.excludePhi && record.kind === "phi"))
+			.map((record) => record.rks)
+			.filter((rks) => Number.isFinite(rks)),
 	);
 }
 
@@ -61,7 +72,12 @@ function niceAxisStep(value: number) {
 	return candidates.find((candidate) => candidate >= value) || Math.ceil(value);
 }
 
-export function buildRksHistogram(records: B30Record[], targetTickCount = 4) {
+/** `excludePhi` drops the P slots from the SD only: the bars and the average still cover all of them */
+export function buildRksHistogram(
+	records: B30Record[],
+	targetTickCount = 4,
+	opts: { excludePhi?: boolean } = {},
+) {
 	const valid = records.filter((record) => Number.isFinite(record.rks));
 	if (!valid.length)
 		return {
@@ -93,24 +109,19 @@ export function buildRksHistogram(records: B30Record[], targetTickCount = 4) {
 		});
 	}
 
-	const slotCounters = { phi: 0, best: 0 };
-	const slots = valid.map((record) => {
-		slotCounters[record.kind] += 1;
-		return {
-			label:
-				record.slot ||
-				`${record.kind === "phi" ? "P" : "B"}${slotCounters[record.kind]}`,
-			rks: record.rks,
-			kind: record.kind,
-			height: Math.min(
-				100,
-				Math.max(0, ((record.rks - domainMin) / domainRange) * 100),
-			),
-		};
-	});
+	const slots = valid.map((record) => ({
+		label: record.slot,
+		rks: record.rks,
+		kind: record.kind,
+		height: Math.min(
+			100,
+			Math.max(0, ((record.rks - domainMin) / domainRange) * 100),
+		),
+	}));
 
 	const average = values.reduce((sum, value) => sum + value, 0) / values.length;
-	const stddev = equivRksStddev(values);
+	// Without P3 the spread is about the mean of the remaining slots, not about `average`
+	const stddev = slotsStddev(valid, opts);
 	return {
 		slots,
 		ticks,
@@ -135,17 +146,23 @@ export type ChartTagTreeNode = {
 
 export type TagScore = {
 	name: string;
-	rks: number;
+	diff: number;
+	shown: string;
 	votes: number;
 	charts: number;
+	best: number;
+	worst: number;
+	slight: boolean;
 };
+
+export type TagRow = TagScore & { side: "strong" | "weak" | "even" };
 
 export type RadarCategory = {
 	name: string;
-	rks: number;
+	diff: number;
 	votes: number;
 	hasVotes: boolean;
-	displayRks: string;
+	shown: string;
 	pointX: number;
 	pointY: number;
 	labelX: number;
@@ -160,26 +177,16 @@ export type TagRadar = {
 	categories: RadarCategory[];
 };
 
-/**
- * phib19 `/chartsTag/get/b30Analysis`. The server does not analyse the B30 slots: it
- * pools every EZ–AT score with rks ≥ `threshold` (RKS − 0.25, one decimal)
- */
 export type TagAnalysis = {
-	/** Absent from servers older than the threshold pool */
-	threshold?: number;
-	/** Scores in the pool, not the 30 B30 slots */
+	range?: { min: number; max: number };
 	recordCount: number;
+	chartCount: number;
 	totalVotes: number;
-	minimumVotes: number;
 	averageRks: number;
-	categories: {
-		name: string;
-		rks: number;
-		votes: number;
-		hasVotes: boolean;
-	}[];
+	categories: (Omit<TagScore, "name"> & { name: string; hasVotes: boolean })[];
 	radar: TagRadar;
 	strong: TagScore[];
 	weak: TagScore[];
+	tags: TagRow[];
 	insufficient: boolean;
 };

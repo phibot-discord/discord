@@ -1,8 +1,6 @@
 import type { Context } from "../../../src/sdk/index.ts"
-import { resolvePhiLocale } from "./card-i18n.ts"
 import type { Catalog, Song } from "./catalog.ts"
 import { kvKey } from "./const.ts"
-import { getNotes, type UserNotes } from "./notes.ts"
 import type { PhiRuntime } from "./runtime.ts"
 import { updateSave } from "./saves.ts"
 
@@ -17,10 +15,6 @@ export function phiRt(ctx: Context): PhiRuntime {
 
 export function phiCatalog(ctx: Context): Catalog {
   return ctx.service<Catalog>("phi.catalog")
-}
-
-export async function themeOf(ctx: Context) {
-  return (await getNotes(ctx.db, ctx.userId)).theme || "default"
 }
 
 export async function needSave(ctx: Context) {
@@ -62,24 +56,6 @@ export function resolveSong(catalog: Catalog, name: string): { id: string; song:
   const song = catalog.info(id)
   if (!song) return
   return { id, song, ids }
-}
-
-export async function replyCard(
-  ctx: Context,
-  template: string,
-  data: Record<string, unknown>,
-  filename: string,
-  content?: string,
-  notes?: UserNotes,
-) {
-  const n = notes ?? (await getNotes(ctx.db, ctx.userId))
-  const locale = resolvePhiLocale(n.locale, ctx.locale)
-  const img = await ctx.render(template, { ...data, locale })
-  await ctx.reply({
-    content,
-    files: [{ name: `${filename}.${img.ext}`, data: img.bytes }],
-  })
-  return img
 }
 
 export function ratingOf(score: number | undefined, fc: boolean | undefined) {

@@ -9,7 +9,6 @@ import type { UserNotes } from "./notes.ts";
 import type { PhiRuntime } from "./runtime.ts";
 import type { Save } from "./save.ts";
 import { openHistory, SaveHistory } from "./save-history.ts";
-import { moneyText } from "./saves.ts";
 import { b30Movement } from "./variants/update-summary.ts";
 
 const LEVELS = ["EZ", "HD", "IN", "AT"] as const;
@@ -349,7 +348,7 @@ function extendScore(
 	return {
 		song: rt.getInfo.idgetsong(songId) || songId,
 		rank: level,
-		illustration: rt.getInfo.getill(songId, "low"),
+		illustration: rt.getInfo.getill(songId, "low", level),
 		Rating: rt.fCompute.rate(cur.score, cur.fc),
 		acc_new: cur.acc,
 		acc_old: prev?.acc,
@@ -584,179 +583,7 @@ export async function buildUpdateCard(
 	};
 }
 
-/* ---- Discord bot only: the legacy historyB30 card (`/phi score hisb30 style:legacy`)
- * and the `/phi score single` history list. The WebUI does not draw these ---- */
-
-type B30Entry = { id: string; rank: string };
-type Hisb30Row = {
-	date: string;
-	color: string;
-	songs: Record<string, unknown>[];
-};
-
-/** Jackets that entered or left the phi slots / B27 between two B30 states. */
-function b30Changes(
-	rt: PhiRuntime,
-	prev: { phi: B30Entry[]; b27: B30Entry[] },
-	next: { phi: B30Entry[]; b27: B30Entry[] },
-) {
-	const key = (x: B30Entry) => `${x.id}-${x.rank}`;
-	const oldPhi = new Set(prev.phi.map(key));
-	const oldB27 = new Set(prev.b27.map(key));
-	const newPhi = new Set(next.phi.map(key));
-	const newB27 = new Set(next.b27.map(key));
-	const songs: Record<string, unknown>[] = [];
-	const tile = (item: B30Entry, extra: Record<string, unknown>) => ({
-		ill: rt.getInfo.getill(item.id, "low"),
-		rank: item.rank,
-		...extra,
-	});
-	next.phi.forEach((item, index) => {
-		if (!oldPhi.has(key(item))) songs.push(tile(item, { newPhi: index + 1 }));
-	});
-	next.b27.forEach((item, index) => {
-		if (!oldB27.has(key(item))) songs.push(tile(item, { newB27: index + 1 }));
-	});
-	for (const item of prev.phi) {
-		if (!newPhi.has(key(item))) songs.push(tile(item, { exitPhi: true }));
-	}
-	for (const item of prev.b27) {
-		if (!newB27.has(key(item))) songs.push(tile(item, { exitB27: true }));
-	}
-	return songs;
-}
-
-export async function buildHisb30Rows(
-	rt: PhiRuntime,
-	history: Awaited<ReturnType<typeof loadSaveHistory>>,
-	snaps: HisSnap[],
-) {
-	const fromHist = hisb30FromScoreHistory(rt, history);
-	if (fromHist.length) return fromHist;
-	return hisb30FromSnaps(rt, snaps);
-}
-
-function hisb30FromScoreHistory(
-	rt: PhiRuntime,
-	history: Awaited<ReturnType<typeof loadSaveHistory>>,
-) {
-	const records: {
-		id: string;
-		level: string;
-		acc: number;
-		score: number;
-		date: Date;
-		fc: boolean;
-		rks: number;
-		rank: string;
-	}[] = [];
-	for (const id of Object.keys(history.scoreHistory || {})) {
-		const songRecords = history.scoreHistory[id];
-		if (!songRecords) continue;
-		for (const level of LEVELS) {
-			const rows = songRecords[level];
-			if (!rows) continue;
-			const dif = rt.getInfo.raw(id)?.chart?.[level]?.difficulty;
-			if (dif == null) continue;
-			for (const row of rows) {
-				const opened = openHistory(row);
-				records.push({
-					id,
-					level,
-					rank: level,
-					acc: opened.acc,
-					score: opened.score,
-					date: opened.date,
-					fc: opened.fc,
-					rks: rt.fCompute.rks(opened.acc, dif),
-				});
-			}
-		}
-	}
-	if (records.length < 2) return [];
-	const byTime: Record<string, typeof records> = {};
-	for (const rec of records) {
-		const k = `${rec.date.getTime()}`;
-		const bucket = byTime[k] ?? [];
-		byTime[k] = bucket;
-		bucket.push(rec);
-	}
-	const times = Object.keys(byTime).sort((a, b) => Number(a) - Number(b));
-	let b30 = { phi: [] as typeof records, b27: [] as typeof records };
-	const rows: Hisb30Row[] = [];
-	for (const time of times) {
-		const newB30 = rt.fCompute.updateB30(b30, byTime[time]!) as {
-			phi: typeof records;
-			b27: typeof records;
-		};
-		const songs = b30Changes(rt, b30, newB30);
-		if (songs.length) {
-			rows.push({
-				date: formatHistoryDate(rt, Number(time)),
-				songs,
-				color: randomColor(rt),
-			});
-		}
-		b30 = newB30;
-	}
-	return rows.reverse().slice(0, 12);
-}
-
-function hisb30FromSnaps(rt: PhiRuntime, snaps: HisSnap[]) {
-	const rows: Hisb30Row[] = [];
-	for (let i = 1; i < snaps.length; i++) {
-		const prev = snaps[i - 1]!;
-		const cur = snaps[i]!;
-		const songs = b30Changes(
-			rt,
-			{ phi: prev.phi || [], b27: prev.b27 || [] },
-			{ phi: cur.phi || [], b27: cur.b27 || [] },
-		);
-		if (songs.length) {
-			rows.push({
-				date: formatHistoryDate(rt, cur.t),
-				songs,
-				color: randomColor(rt),
-			});
-		}
-	}
-	return rows.slice(-12).reverse();
-}
-
-export function playerBlock(rt: PhiRuntime, save: Save) {
-	const money = save.gameProgress?.money || [0, 0, 0, 0, 0];
-	return {
-		avatar: rt.getInfo.idgetavatar(save.gameuser.avatar),
-		ChallengeMode: Math.floor(save.saveInfo.summary.challengeModeRank / 100),
-		ChallengeModeRank: save.saveInfo.summary.challengeModeRank % 100,
-		rks: save.saveInfo.summary.rankingScore,
-		data: moneyText(money),
-		selfIntro: rt.fCompute.convertRichText(save.gameuser.selfIntro),
-		PlayerId: rt.fCompute.convertRichText(save.saveInfo.PlayerId),
-	};
-}
-
-/** `/phi score single`: newest first, at most 16 entries. */
-export async function songScoreHistory(
-	rt: PhiRuntime,
-	history: Awaited<ReturnType<typeof loadSaveHistory>>,
-	songId: string,
-) {
-	const rec = history.scoreHistory?.[songId];
-	if (!rec) return [];
-	const out: Record<string, unknown>[] = [];
-	for (const level of LEVELS) {
-		const rows = rec[level];
-		if (!rows) continue;
-		for (let i = 0; i < rows.length; i++) {
-			const tem = extendScore(rt, songId, level, rows[i]!, i ? rows[i - 1] : undefined);
-			out.push({ ...tem, date_new: formatHistoryDate(rt, tem.date_new) });
-		}
-	}
-	out.sort(
-		(a, b) =>
-			new Date(String(b.date_new)).getTime() -
-			new Date(String(a.date_new)).getTime(),
-	);
-	return out.slice(0, 16);
+export function challengeOf(save: Save) {
+	const clg = save.saveInfo.summary.challengeModeRank;
+	return { ChallengeMode: Math.floor(clg / 100), ChallengeModeRank: clg % 100 };
 }

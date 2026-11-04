@@ -1,72 +1,83 @@
-import { spawn } from "node:child_process"
-import { existsSync } from "node:fs"
-import { homedir } from "node:os"
-import { logger } from "../../../../src/logger.ts"
-import { defineCommand } from "../../../../src/sdk/index.ts"
+import { homedir } from "node:os";
+import { mirrorJackets } from "../../../../src/ill-mirror.ts";
+import { logger } from "../../../../src/logger.ts";
+import { illDir } from "../../../../src/paths.ts";
+import { cfFetch } from "../../../../src/cf-fetch.ts";
+import {
+	listR2Objects,
+	publicObjectUrl,
+	r2Config,
+} from "../../../../src/r2.ts";
+import { defineCommand } from "../../../../src/sdk/index.ts";
 
 function publicText(s: string, hide: string[] = []) {
-  let out = s
-  for (const p of hide) {
-    if (p) out = out.replaceAll(p, "")
-  }
-  return out
-    .replaceAll(homedir(), "~")
-    .replace(/\/Users\/[^\s"'`]+/g, "~")
-    .replace(/\/home\/[^\s"'`]+/g, "~")
-    .replace(/\s{2,}/g, " ")
-    .trim()
-    .slice(0, 1800)
+	let out = s;
+	for (const p of hide) {
+		if (p) out = out.replaceAll(p, "");
+	}
+	return out
+		.replaceAll(homedir(), "~")
+		.replace(/\/Users\/[^\s"'`]+/g, "~")
+		.replace(/\/home\/[^\s"'`]+/g, "~")
+		.replace(/\s{2,}/g, " ")
+		.trim()
+		.slice(0, 1800);
 }
 
-function runGit(args: string[], cwd: string) {
-  logger.info("git", args.filter(a => !a.startsWith("http") && !a.startsWith("/")).join(" "))
-  return new Promise<void>((resolve, reject) => {
-    const child = spawn("git", args, {
-      cwd,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
-      stdio: ["ignore", "pipe", "pipe"],
-    })
-    const pump = (buf: Buffer) => {
-      process.stderr.write(buf)
-    }
-    child.stdout?.on("data", pump)
-    child.stderr?.on("data", pump)
-    child.on("error", reject)
-    child.on("close", code => {
-      if (code === 0) resolve()
-      else reject(new Error(`git exited ${code}`))
-    })
-  })
-}
+const MB = 1024 * 1024;
 
 export default defineCommand({
-  description: "Download or update chart illustrations",
-  permission: "owner",
-  ephemeral: true,
-  async execute(ctx) {
-    const resources = ctx.config.paths.phiResources
-    const url = "https://github.com/Catrong/phi-plugin-ill.git"
-    try {
-      await ctx.reply({
-        content: "Downloading chart illustrations. Git progress is in the bot terminal.",
-        ephemeral: true,
-      })
-      if (!existsSync(`${resources}/original_ill/.git`)) {
-        // Sparse: the cards never read chartimg/ (half the repo).
-        logger.info("cloning illustration pack into original_ill")
-        await runGit(["clone", "--depth=1", "--filter=blob:none", "--no-checkout", "--progress", url, "original_ill"], resources)
-        await runGit(["sparse-checkout", "set", "ill", "illLow", "illBlur", "SP", "chap"], `${resources}/original_ill`)
-        await runGit(["checkout", "--progress"], `${resources}/original_ill`)
-      } else {
-        logger.info("updating illustration pack (original_ill)")
-        await runGit(["pull", "--ff-only", "--progress"], `${resources}/original_ill`)
-      }
-      logger.ok("illustration pack ready")
-      await ctx.reply({ content: "Illustration pack updated. New art is used on the next card.", ephemeral: true })
-    } catch (err) {
-      const msg = publicText(String(err instanceof Error ? err.message : err), [resources, process.cwd(), homedir()])
-      logger.error("downill failed", msg)
-      await ctx.reply({ content: msg || "Download failed. See the bot terminal.", ephemeral: true })
-    }
-  },
-})
+	description:
+		"Mirror the site's chart illustrations from R2 into the bot's local jacket folder",
+	permission: "owner",
+	ephemeral: true,
+	async execute(ctx) {
+		const cfg = r2Config();
+		const dest = illDir();
+		try {
+			if (!cfg.publicBase) throw new Error("r2.publicBase is not configured");
+			await ctx.reply({
+				content:
+					"Mirroring chart illustrations from R2. Progress is in the bot log.",
+				ephemeral: true,
+			});
+			logger.info(`mirroring ${cfg.prefix}/ into the local jacket folder`);
+			let logged = 0;
+			const result = await mirrorJackets(dest, cfg.prefix || "original_ill", {
+				list: (prefix) => listR2Objects(prefix, cfg),
+				download: async (item) => {
+					const url = publicObjectUrl(item.key, cfg);
+					if (!url) return undefined;
+					const res = await cfFetch(
+						item.etag ? `${url}?v=${encodeURIComponent(item.etag)}` : url,
+					);
+					return res.ok ? Buffer.from(await res.arrayBuffer()) : undefined;
+				},
+				onProgress: (done, total) => {
+					if (done === total || done - logged >= 100) {
+						logged = done;
+						logger.info(`jacket mirror ${done}/${total}`);
+					}
+				},
+			});
+			const summary = `Jackets mirrored from R2: ${result.listed} files, ${result.downloaded} downloaded (${(result.bytes / MB).toFixed(0)} MB), ${result.kept} already current, ${result.removed} local files removed${result.failed.length ? `, ${result.failed.length} failed` : ""}.`;
+			if (result.failed.length)
+				logger.warn(
+					`jacket mirror failed: ${result.failed.slice(0, 10).join(", ")}`,
+				);
+			logger.ok(summary);
+			await ctx.reply({ content: summary, ephemeral: true });
+		} catch (err) {
+			const msg = publicText(String(err instanceof Error ? err.message : err), [
+				dest,
+				process.cwd(),
+				homedir(),
+			]);
+			logger.error("downill failed", msg);
+			await ctx.reply({
+				content: msg || "Mirror failed. See the bot log.",
+				ephemeral: true,
+			});
+		}
+	},
+});

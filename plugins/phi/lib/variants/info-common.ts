@@ -1,8 +1,7 @@
 import type { PhiLocale } from "../card-i18n.ts";
-import { fitFontPx, textEm } from "../text-fit.ts";
+import { escapeHtml } from "../html.ts";
+import { clipEm, fitFontPx, textEm } from "../text-fit.ts";
 import type { CardData } from "./types.ts";
-
-/** Shared view model for the info layouts: fitted text, per-difficulty progress, charts in pixels */
 
 const LEVELS = ["EZ", "HD", "IN", "AT"] as const;
 
@@ -64,17 +63,46 @@ const COPY = {
 		generated: "生成于",
 		level: "难度",
 	},
+	ja: {
+		kicker: "プレイヤープロフィール",
+		rks: "RKS",
+		challenge: "チャレンジ",
+		data: "Data",
+		intro: "自己紹介",
+		levels: "難易度別の進捗",
+		unlocked: "解放済み",
+		cleared: "クリア済み",
+		fc: "フルコンボ",
+		phi: "φ（All Perfect）",
+		phiShort: "φ",
+		score: "スコア",
+		best: "最高",
+		lowest: "最低",
+		charts: "推移",
+		rksTrend: "RKS の推移",
+		dataTrend: "Data の推移",
+		accTitle: "一定の精度未満のスコアをすべて除いた場合の RKS",
+		accNote: "各点: その精度以上のスコアだけで数えた RKS",
+		noTrend:
+			"履歴はまだありません。セーブデータを何度か更新すると表示されます。",
+		total: "合計",
+		charts_: "譜面",
+		clearRate: "クリア率",
+		tip: "ヒント",
+		generated: "生成日時",
+		level: "難易度",
+	},
 };
 
 export type InfoCopy = (typeof COPY)["en"];
 
 export function infoCopy(locale: PhiLocale): InfoCopy {
-	return locale === "zh" ? COPY.zh : COPY.en;
+	return COPY[locale] ?? COPY.en;
 }
 
 export type ChartBox = { w: number; h: number };
 
-/** Width right of each plot that holds its max / min labels */
+// Width right of each plot that holds its max / min labels
 export const CHART_GUTTER = 84;
 
 export type InfoChart = {
@@ -87,7 +115,6 @@ export type InfoChart = {
 	yTop: string;
 	yBottom: string;
 	xTicks: { x: number; label: string; anchor: "start" | "middle" | "end" }[];
-	/** Horizontal grid lines (px from the top) */
 	grid: number[];
 };
 
@@ -99,13 +126,11 @@ export type InfoLevel = {
 	cleared: number;
 	fc: number;
 	phi: number;
-	/** Bar widths in % of unlocked charts */
 	clearedPct: number;
 	fcPct: number;
 	phiPct: number;
 	clearRate: string;
 	score: string;
-	scoreMax: string;
 	scorePct: string;
 	best: string;
 	lowest: string;
@@ -143,7 +168,6 @@ const ENTITIES: Record<string, string> = {
 	"&nbsp;": " ",
 };
 
-/** Visible text of rich-text HTML (PlayerId, selfIntro), `<br>` as newlines */
 export function richPlain(html: string): string {
 	return html
 		.replace(/<br\s*\/?>/gi, "\n")
@@ -152,15 +176,6 @@ export function richPlain(html: string): string {
 		.replace(/\r/g, "");
 }
 
-function escapeHtml(s: string): string {
-	return s
-		.replace(/&/g, "&amp;")
-		.replace(/</g, "&lt;")
-		.replace(/>/g, "&gt;")
-		.replace(/"/g, "&quot;");
-}
-
-/** Wrapped line count of `text` at `px` in a `widthPx` box (newlines kept) */
 export function lineCount(text: string, widthPx: number, px: number): number {
 	let lines = 0;
 	for (const para of text.split("\n")) {
@@ -170,7 +185,6 @@ export function lineCount(text: string, widthPx: number, px: number): number {
 	return lines;
 }
 
-/** Largest intro size that fits `maxLines`; else plain text cut with "…" */
 export function fitIntro(
 	html: string,
 	widthPx: number,
@@ -188,7 +202,6 @@ export function fitIntro(
 		const lines = lineCount(plain, width, px);
 		if (lines <= opts.maxLines) return { html: cleanIntro(html), px, lines };
 	}
-	// Too many short lines: let them flow as one paragraph before cutting
 	const flowing = plain.replace(/\n/g, " ");
 	for (let px = opts.max; px >= opts.min; px--) {
 		const lines = lineCount(flowing, width, px);
@@ -201,14 +214,7 @@ export function fitIntro(
 	}
 	const px = opts.min;
 	const budget = Math.floor((width / px) * opts.maxLines) - 2;
-	let out = "";
-	let used = 0;
-	for (const ch of plain.replace(/\n/g, " ")) {
-		const w = textEm(ch);
-		if (used + w > budget) break;
-		out += ch;
-		used += w;
-	}
+	const out = clipEm(plain.replace(/\n/g, " "), budget).text;
 	return {
 		html: `${escapeHtml(out.trimEnd())}…`,
 		px,
@@ -216,7 +222,6 @@ export function fitIntro(
 	};
 }
 
-/** Rich-text intro without the save's stray carriage returns and blank lines */
 function cleanIntro(html: string): string {
 	return html
 		.replace(/\r/g, "")
@@ -224,7 +229,6 @@ function cleanIntro(html: string): string {
 		.replace(/^(\s|<br\s*\/?>)+|(\s|<br\s*\/?>)+$/gi, "");
 }
 
-/** "601.0 MiB" from a KiB total (the data line counts KiB) */
 export function fmtKiB(kib: number): string {
 	const units = ["KiB", "MiB", "GiB", "TiB", "PiB"];
 	let v = Math.max(0, kib);
@@ -249,10 +253,7 @@ function shortDate(raw: string): string {
 	return raw.split(" ")[0] ?? raw;
 }
 
-/**
- * Chart geometry from history segments `[x1%, y1%, x2%, y2%]` (y measured up
- * from the range minimum), in a `w`×`h` px box with 8 px of headroom
- */
+// `segs` are [x1%, y1%, x2%, y2%], y measured up from the range minimum; 8 px of headroom
 export function buildChart(
 	segs: unknown,
 	box: ChartBox,
@@ -290,7 +291,6 @@ export function buildChart(
 	const first = pts[0]!;
 	const last = pts[pts.length - 1]!;
 	const area = `${line} L${last.x} ${box.h} L${first.x} ${box.h} Z`;
-	// Grid lines run under the range labels in the gutter too
 	const ticks = labels.xTicks.map((t) => {
 		const x = Math.round(padX + (t.pct / 100) * innerW);
 		const anchor: "start" | "middle" | "end" =
@@ -330,25 +330,18 @@ export type InfoView = {
 		phi: number;
 		clearRate: string;
 		score: string;
-		scoreMax: string;
 		scorePct: string;
 	};
 	charts: {
 		rks: InfoChart | null;
 		data: InfoChart | null;
 		acc: InfoChart | null;
-		rksRange: [string, string];
-		dataRange: [string, string];
-		accRange: [string, string];
-		rksDates: [string, string];
 	};
-	/** RKS and data trends, in the order the layouts draw them */
 	trends: { chart: InfoChart | null; title: string; value: string }[];
 	tip: string;
 	generated: string;
 };
 
-/** View model for one info layout; `geo` gives its text widths and chart boxes */
 export function infoView(
 	data: CardData,
 	locale: PhiLocale,
@@ -391,7 +384,6 @@ export function infoView(
 			phiPct: pct(phi, unlocked),
 			clearRate: `${pct(cleared, unlocked).toFixed(1)}%`,
 			score: fmtInt(real),
-			scoreMax: fmtInt(max),
 			scorePct: max > 0 ? `${((real / max) * 100).toFixed(2)}%` : "—",
 			best: best > 0 ? best.toFixed(2) : "—",
 			lowest: low > 0 ? low.toFixed(2) : "—",
@@ -419,7 +411,6 @@ export function infoView(
 			sum((l) => l.unlocked),
 		).toFixed(1)}%`,
 		score: fmtInt(realSum),
-		scoreMax: fmtInt(maxSum),
 		scorePct: maxSum > 0 ? `${((realSum / maxSum) * 100).toFixed(2)}%` : "—",
 	};
 
@@ -466,10 +457,6 @@ export function infoView(
 			yBottom: fmtRks(accRange[0]),
 			xTicks: accTicks,
 		}),
-		rksRange: [fmtRks(rksRange[0]), fmtRks(rksRange[1])],
-		dataRange: [fmtData(dataRange[0]), fmtData(dataRange[1])],
-		accRange: [fmtRks(accRange[0]), fmtRks(accRange[1])],
-		rksDates,
 	};
 	return {
 		copy,

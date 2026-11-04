@@ -1,7 +1,5 @@
-/* "Table" layout for b30 / x30 / fc30; column widths must match TITLE_W / NAME_W / HIST in variants/b19-table.ts */
 :root {
 	--tbl-bg: #0b1019;
-	--tbl-panel: #0f1621;
 	--tbl-head: #172131;
 	--tbl-text: #eef2f8;
 	--tbl-text-2: #cdd5e1;
@@ -24,10 +22,6 @@ body {
 	background: var(--tbl-bg);
 }
 
-p {
-	margin: 0;
-}
-
 .tbl {
 	position: relative;
 	width: 1200px;
@@ -37,8 +31,6 @@ p {
 	font-family: var(--tbl-sans);
 }
 
-/* Blurred jacket: only a glow behind the header, fading into the solid card colour */
-/* max-height keeps a short card (no rows) from being measured 760px tall */
 .tbl-glow {
 	position: absolute;
 	top: 0;
@@ -101,8 +93,6 @@ p {
 	clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
 }
 
-/* ---------- title strip ---------- */
-
 .tbl-top {
 	display: flex;
 	align-items: flex-end;
@@ -159,7 +149,6 @@ p {
 	padding-bottom: 2px;
 }
 
-/* On the jacket glow: text-2, not the dim label colour, to keep 4.5:1 */
 .tbl-top-r .tbl-k {
 	color: var(--tbl-text-2);
 }
@@ -171,8 +160,6 @@ p {
 	line-height: 22px;
 	color: var(--tbl-text);
 }
-
-/* ---------- identity panel ---------- */
 
 .tbl-id {
 	display: flex;
@@ -324,7 +311,6 @@ p {
 	color: var(--tbl-text-2);
 }
 
-/* Without the C / FC / Phi table the badges move to the right edge */
 .tbl-id.no-stats .tbl-who {
 	display: grid;
 	grid-template-columns: 1fr auto;
@@ -353,7 +339,6 @@ p {
 	margin: 0 6px 14px 0;
 }
 
-/* C / FC / Phi counts */
 .tbl-stats {
 	flex: none;
 	display: flex;
@@ -374,7 +359,6 @@ p {
 	border-top: 0;
 }
 
-/* PHI sits lower in its line box than Aldrich: lift the label to the digits */
 .tbl-stats-k {
 	width: 72px;
 	padding-bottom: 4px;
@@ -414,9 +398,6 @@ p {
 	clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
 }
 
-/* ---------- difficulty colours (stats header + level chips) ---------- */
-
-/* Dark enough for white 13px labels to keep >= 4.5:1 */
 .lv-ez {
 	background: #278240;
 }
@@ -445,8 +426,6 @@ p {
 .tbl-stats-lv .lv-at {
 	color: #12151a;
 }
-
-/* ---------- table ---------- */
 
 .tbl-table {
 	display: flex;
@@ -541,7 +520,6 @@ p {
 	color: var(--tbl-dim);
 }
 
-/* What the push target colours mean: "easy · mid · hard" in those colours */
 .tbl-push-key {
 	display: flex;
 	margin-top: 2px;
@@ -577,7 +555,6 @@ p {
 	background: rgba(255, 255, 255, 0.025);
 }
 
-/* The clip-path keeps Takumi from painting the gradient above the row */
 .tbl-row.is-phi {
 	background: linear-gradient(
 		90deg,
@@ -624,7 +601,6 @@ p {
 	height: 56px;
 }
 
-/* Empty P slot: a neutral hatched jacket; only the row keeps the gold accent */
 .tbl-row.is-empty .c-ill {
 	background: repeating-linear-gradient(
 		-60deg,
@@ -669,13 +645,11 @@ p {
 	color: var(--tbl-text-2);
 }
 
-/* Overflow rows do not count toward RKS: their RKS loses the bold white */
 .tbl-row.is-over .c-rks .tbl-num {
 	font-weight: 400;
 	color: var(--tbl-text-2);
 }
 
-/* level chip: [IN | 15.8] */
 .tbl-lv {
 	display: flex;
 	width: 96px;
@@ -738,8 +712,6 @@ p {
 	object-fit: contain;
 }
 
-/* Data numbers use NotoSansSC: its digits are tabular, so right-aligned columns
-   line up on the decimal point (Takumi ignores font-variant-numeric) */
 .tbl-num {
 	font-family: var(--tbl-tab);
 	line-height: 1.15;
@@ -756,7 +728,6 @@ p {
 	color: var(--tbl-text-2);
 }
 
-/* The acc stays on the row's number line; the peer figure hangs below it */
 .tbl-row .c-acc {
 	position: relative;
 	align-self: stretch;
@@ -781,7 +752,6 @@ p {
 	color: #ffffff;
 }
 
-/* Like the acc cell: the push figure stays centred, the ±0.05 rank hangs below */
 .tbl-row .c-push {
 	position: relative;
 	align-self: stretch;
@@ -796,7 +766,6 @@ p {
 	color: var(--tbl-accent);
 }
 
-/* Push difficulty: below 99.5% green, below 99.85% the accent, else warm */
 .tbl-row .c-push .tbl-push-easy {
 	color: var(--tbl-up);
 }
@@ -843,11 +812,6 @@ p {
 	color: var(--tbl-down);
 }
 
-/*
- * Peer rank ("rank" mode): "#3,611 / 70,388  Top 5.1%" hangs under the acc like
- * the peer average, but may reach left under the score (sized by fitRank); with
- * both populations the ±0.05 one sits on the same line under the RKS and push cells
- */
 .tbl-rank {
 	position: absolute;
 	top: 44px;
@@ -860,7 +824,6 @@ p {
 	overflow: hidden;
 }
 
-/* RKS (92px), the row gap (14px) and push (100px): reaches left from the push cell */
 .tbl-rank.is-side {
 	width: 206px;
 }
@@ -891,7 +854,6 @@ p {
 	color: var(--tbl-accent);
 }
 
-/* A ±0.05 badge showing only its share: right after the tag */
 .tbl-rank-pct.is-lead {
 	margin-left: 0;
 }
@@ -918,7 +880,6 @@ p {
 	clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
 
-/* section bands: "Phi · P1–P3", "Best 27" */
 .tbl-band {
 	display: flex;
 	align-items: center;
@@ -960,12 +921,10 @@ p {
 	color: var(--tbl-gold);
 }
 
-/* OVERFLOW divider */
 .tbl-over {
 	display: flex;
 	align-items: center;
 	height: 54px;
-	/* Takumi paints an angled repeating gradient past the box; keep it in */
 	clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
 	padding: 0 24px;
 	border-top: 1px solid rgba(255, 255, 255, 0.06);
@@ -1036,8 +995,6 @@ p {
 	letter-spacing: 0.04em;
 	color: var(--tbl-dim);
 }
-
-/* ---------- analysis ---------- */
 
 .tbl-ana {
 	margin-top: 22px;
@@ -1253,7 +1210,6 @@ p {
 	color: var(--tbl-gold);
 }
 
-/* strong / weak chart tags */
 .tbl-tags {
 	flex: 1;
 	min-width: 0;
@@ -1323,7 +1279,6 @@ p {
 	color: var(--tbl-dim);
 }
 
-/* Lifted like .tbl-stats-k so the name lines up with the Aldrich numbers */
 .tbl-tag-n {
 	flex: 1;
 	min-width: 0;
@@ -1343,7 +1298,10 @@ p {
 	color: var(--tbl-text-2);
 }
 
-/* No usable tag result: one centred note instead of empty columns */
+.tbl-tag-v.is-slight {
+	color: var(--tbl-muted);
+}
+
 .tbl-tags-empty {
 	flex: 1;
 	display: flex;
@@ -1381,8 +1339,6 @@ p {
 	color: var(--tbl-muted);
 }
 
-/* ---------- footer ---------- */
-
 .tbl-foot {
 	display: flex;
 	align-items: center;
@@ -1401,20 +1357,17 @@ p {
 .tbl-tip-k {
 	flex: none;
 	margin-right: 14px;
-	padding: 3px 9px;
+	padding: 5px 7.5px 1px 9px;
 	font-family: var(--tbl-num);
 	font-size: 12px;
 	line-height: 14px;
 	letter-spacing: 0.14em;
+	white-space: nowrap;
 	text-transform: uppercase;
 	color: var(--tbl-accent);
 	border: 1px solid rgba(79, 210, 245, 0.6);
 }
 
-/*
- * One or two lines, broken in prepare() (tipView): a CSS line clamp puts each
- * colour emoji of a tip on a line of its own
- */
 .tbl-tip-t {
 	display: flex;
 	flex-direction: column;

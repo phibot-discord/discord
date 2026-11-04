@@ -149,6 +149,7 @@ export type AppConfig = {
     token: string
     clientId: string
     guildId: string
+    adminGuildId: string
     shards: number | "auto"
     shardProcesses: boolean
   }

@@ -73,6 +73,7 @@ export type UserNotes = {
 	rankBandShow?: RankBandShow;
 	/** Wait for peer badges until late in the request instead of drawing after a short budget */
 	peerWait?: boolean;
+	stddevExcludeP3?: boolean;
 	allowApiUsage: boolean;
 	showB30Analysis: boolean;
 	showTagAnalysis: boolean;
@@ -140,7 +141,7 @@ export async function setUserLocale(db: Kv, userId: string, locale: PhiLocale) {
 }
 
 export function tagAnalysisEnabled(notes: UserNotes) {
-	return notes.showTagAnalysis !== false && notes.allowApiUsage !== false;
+	return notes.showTagAnalysis !== false;
 }
 
 export async function setShowTagAnalysis(db: Kv, userId: string, on: boolean) {
@@ -152,6 +153,12 @@ export async function setShowTagAnalysis(db: Kv, userId: string, on: boolean) {
 export async function setShowRecordStats(db: Kv, userId: string, on: boolean) {
 	const notes = await getNotes(db, userId);
 	notes.showRecordStats = on;
+	await setNotes(db, userId, notes);
+}
+
+export async function setStddevExcludeP3(db: Kv, userId: string, on: boolean) {
+	const notes = await getNotes(db, userId);
+	notes.stddevExcludeP3 = on;
 	await setNotes(db, userId, notes);
 }
 

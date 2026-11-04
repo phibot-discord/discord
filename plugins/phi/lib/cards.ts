@@ -4,8 +4,8 @@ import { logger } from "../../../src/logger.ts";
 import type { Kv } from "../../../src/sdk/index.ts";
 import {
 	buildRksHistogram,
-	equivRksStddev,
 	getB30AnalysisRecords,
+	slotsStddev,
 	type TagAnalysis,
 } from "./b30-analysis.ts";
 import {
@@ -19,15 +19,12 @@ import {
 	tagPoolNote,
 } from "./card-i18n.ts";
 import { type Catalog, chosenIll } from "./catalog.ts";
-import { CHART_TAG_RENDER_BUDGET_MS, tagAnalysisFor } from "./chart-tags-api.ts";
+import { loadTagVotes } from "./chart-tag-votes.ts";
 import { tagRadarHtml } from "./charts.ts";
-import {
-	type CardMissing,
-	type ExternalWatch,
-	watchExternal,
-} from "./external.ts";
+import { type CardMissing, watchExternal } from "./external.ts";
 import {
 	accRksLines,
+	challengeOf,
 	loadHisb30Snaps,
 	loadSaveHistory,
 	rksLineFor,
@@ -43,8 +40,9 @@ import {
 } from "./notes.ts";
 import type { PhiRuntime } from "./runtime.ts";
 import type { Save } from "./save.ts";
-import { getToken, moneyText, saveIdentity } from "./saves.ts";
+import { getToken, moneyText } from "./saves.ts";
 import { type AvgOutcome, attachB19AccAvg } from "./score-avg.ts";
+import { profileRecordsOf, tagProfile } from "./tag-profile.ts";
 
 function htmlImage(rt: PhiRuntime, rel: string) {
 	return join(rt.getInfo.resources, "html", rel);
@@ -57,10 +55,7 @@ function iconImages(
 ) {
 	const out = [
 		htmlImage(rt, `avatar/${rt.getInfo.idgetavatar(save.gameuser.avatar)}.png`),
-		htmlImage(
-			rt,
-			`otherimg/${Math.floor(save.saveInfo.summary.challengeModeRank / 100)}.png`,
-		),
+		htmlImage(rt, `otherimg/${challengeOf(save).ChallengeMode}.png`),
 		htmlImage(rt, "otherimg/data.png"),
 	];
 	for (const rating of new Set(rows.map((r) => r?.Rating).filter(Boolean))) {
@@ -69,44 +64,51 @@ function iconImages(
 	return out;
 }
 
+/** With notes.peerWait a slow phib19 lookup may use whatever is left until `peerDeadline`, otherwise `floorMs` */
+export function lookupBudgetMs(
+	notes: UserNotes,
+	peerDeadline: number | undefined,
+	floorMs: number,
+): number {
+	return notes.peerWait === true && peerDeadline != null
+		? Math.max(floorMs, peerDeadline - Date.now())
+		: floorMs;
+}
+
 async function b30AnalysisFor(
 	records: ReturnType<typeof getB30AnalysisRecords>,
 	withPhi: boolean,
 	notes: UserNotes,
 	nnum: number,
 	locale: PhiLocale,
-	db: Kv,
 	save: Save,
-	external?: ExternalWatch,
 ) {
 	if (notes.showB30Analysis === false || nnum !== 33) return null;
 	const t = cardCopy(locale);
-	const histogram = buildRksHistogram(records);
+	const histogram = buildRksHistogram(records, undefined, {
+		excludePhi: notes.stddevExcludeP3 === true,
+	});
 	const showTags = tagAnalysisEnabled(notes);
 	let tagAnalysis: TagAnalysis | null = null;
 	let tagLookupFailed = false;
 	if (showTags && records.length) {
 		try {
-			const lookup = tagAnalysisFor(save, {
-				saveRevision: saveIdentity(save.saveInfo),
-				db,
-				budgetMs: CHART_TAG_RENDER_BUDGET_MS,
-			});
+			const votes = await loadTagVotes();
+			if (!votes) throw new Error("chart-tag votes not loaded");
 			tagAnalysis = localizeChartTagLabels(
-				await (external ? external.track(lookup) : lookup),
+				tagProfile(profileRecordsOf(save.gameRecord), votes),
 				locale,
 			);
 		} catch (err) {
 			tagAnalysis = null;
 			tagLookupFailed = true;
 			logger.warn(
-				`tag lookup failed: ${err instanceof Error ? `${err.name} ${err.message}` : err}`,
+				`tag profile failed: ${err instanceof Error ? `${err.name} ${err.message}` : err}`,
 			);
 		}
 	}
 	return {
 		histogram,
-		// x30/fc30 lists have no P slots (getBestWithLimit(…, false))
 		histogramPhiSlots: withPhi,
 		tagAnalysis,
 		tagMeta: tagAnalysisMeta(tagAnalysis, t),
@@ -143,10 +145,9 @@ export async function b19Card(
 		accMin?: number;
 		locale?: PhiLocale | string;
 		showTagAnalysis?: boolean;
+		stddevExcludeP3?: boolean;
 		notes?: UserNotes;
-		/** With notes.peerWait: peer badges may take until this time (ms since epoch) */
 		peerDeadline?: number;
-		/** True while the card waits on phib19.top, false when it no longer does */
 		onExternalWait?: (waiting: boolean) => void;
 	} = {},
 ) {
@@ -154,6 +155,9 @@ export async function b19Card(
 	const notes = { ...(extra.notes ?? (await getNotes(db, userId))) };
 	if (extra.showTagAnalysis != null) {
 		notes.showTagAnalysis = extra.showTagAnalysis;
+	}
+	if (extra.stddevExcludeP3 != null) {
+		notes.stddevExcludeP3 = extra.stddevExcludeP3;
 	}
 	const locale = resolvePhiLocale(extra.locale, notes.locale);
 	const t = cardCopy(locale);
@@ -213,10 +217,7 @@ export async function b19Card(
 					owner: userId,
 					rankScope: rankScopeOf(notes),
 					rankBandShow: rankBandShowOf(notes),
-					budgetMs:
-						notes.peerWait === true && extra.peerDeadline != null
-							? Math.max(LB_ROW_BUDGET_MS, extra.peerDeadline - Date.now())
-							: undefined,
+					budgetMs: lookupBudgetMs(notes, extra.peerDeadline, LB_ROW_BUDGET_MS),
 				}),
 			);
 		}
@@ -230,7 +231,7 @@ export async function b19Card(
 		background,
 		...iconImages(rt, save, rows),
 	]);
-	// P1–P3 + B1–B27 of the displayed list: the histogram and the header ± SD
+	// P1–P3 + B1–B27 of the displayed list: the histogram and the header ± SD share them
 	const slots = getB30AnalysisRecords(save_b19);
 	const [b30Analysis, avgResult] = await Promise.all([
 		b30AnalysisFor(
@@ -239,9 +240,7 @@ export async function b19Card(
 			notes,
 			nnum,
 			locale,
-			db,
 			save,
-			external,
 		),
 		avgJob,
 	]);
@@ -253,7 +252,6 @@ export async function b19Card(
 		save_b19.b19_list as Array<{ suggest?: string }> | undefined,
 		t,
 	);
-	// Badges with no answer, or ranks drawn past their 6 h because the new ones were late
 	const avg = avgResult as AvgOutcome | undefined;
 	const missing: CardMissing[] = [
 		...(avg?.missing ? (["peers"] as const) : []),
@@ -262,13 +260,11 @@ export async function b19Card(
 		...(b30Analysis?.tagLookupFailed === true ? (["tags"] as const) : []),
 	];
 	const stats = await save.getStats();
-	const money = save.gameProgress?.money || [0, 0, 0, 0, 0];
 	const gameuser = {
 		avatar: rt.getInfo.idgetavatar(save.gameuser.avatar),
-		ChallengeMode: Math.floor(save.saveInfo.summary.challengeModeRank / 100),
-		ChallengeModeRank: save.saveInfo.summary.challengeModeRank % 100,
+		...challengeOf(save),
 		rks: save.saveInfo.summary.rankingScore,
-		data: moneyText(money),
+		data: moneyText(save.gameProgress?.money),
 		selfIntro: rt.fCompute.convertRichText(save.gameuser.selfIntro),
 		backgroundUrl: await rt.fCompute.getBackground(save.gameuser.background),
 		PlayerId: rt.fCompute.convertRichText(save.saveInfo.PlayerId),
@@ -288,9 +284,10 @@ export async function b19Card(
 		stats,
 		spInfo,
 		locale,
-		rksStddev: equivRksStddev(slots.map((slot) => slot.rks)),
+		rksStddev: slotsStddev(slots, {
+			excludePhi: notes.stddevExcludeP3 === true,
+		}),
 		b30Analysis,
-		// A lookup timed out or failed: the server serves this no-store and never caches it
 		renderPartial: missing.length > 0,
 		missing,
 		externalMs: external.ms(),
@@ -312,7 +309,6 @@ export async function infoCard(
 	const notes = extra.notes ?? (await getNotes(db, userId));
 	const locale = resolvePhiLocale(extra.locale, notes.locale);
 	const stats = await save.getStats();
-	const money = save.gameProgress?.money || [0, 0, 0, 0, 0];
 	let backgroundurl = "";
 	try {
 		backgroundurl = await rt.fCompute.getBackground(save.gameuser.background);
@@ -329,10 +325,9 @@ export async function infoCard(
 	prefetchIlls([backgroundurl, background, ...iconImages(rt, save, [])]);
 	const gameuser = {
 		avatar: rt.getInfo.idgetavatar(save.gameuser.avatar),
-		ChallengeMode: Math.floor(save.saveInfo.summary.challengeModeRank / 100),
-		ChallengeModeRank: save.saveInfo.summary.challengeModeRank % 100,
+		...challengeOf(save),
 		rks: Number(save.saveInfo.summary.rankingScore) || 0,
-		data: moneyText(money),
+		data: moneyText(save.gameProgress?.money),
 		selfIntro: rt.fCompute.convertRichText(save.gameuser.selfIntro),
 		backgroundurl,
 		PlayerId: rt.fCompute.convertRichText(save.saveInfo.PlayerId),
@@ -354,16 +349,17 @@ export async function infoCard(
 	let data_date: [string, string] = ["", ""];
 	let rks_date: [string, string] = ["", ""];
 	try {
-		const [token, snaps] = await Promise.all([
-			extra.token ?? getToken(rt, userId),
+		const tokenP = Promise.resolve(extra.token ?? getToken(rt, userId));
+		const [token, snaps, history] = await Promise.all([
+			tokenP,
 			loadHisb30Snaps(db, userId),
+			tokenP.then((t) => loadSaveHistory(rt, db, t ?? "")),
 		]);
+		const line = await rksLineFor(rt, history, snaps);
+		rks_history = line.rks_history;
+		rks_range = line.rks_range;
+		rks_date = line.rks_date;
 		if (token) {
-			const history = await loadSaveHistory(rt, db, token);
-			const line = await rksLineFor(rt, history, snaps);
-			rks_history = line.rks_history;
-			rks_range = line.rks_range;
-			rks_date = line.rks_date;
 			const dataLine = history.getDataLine();
 			data_history = (dataLine.data_history || []) as number[][];
 			data_range = dataLine.data_range || [0, 1];
@@ -375,15 +371,6 @@ export async function infoCard(
 					? rt.fCompute.formatDate(dataLine.data_date[1])
 					: "",
 			];
-		} else if (snaps.length) {
-			const line = await rksLineFor(
-				rt,
-				await loadSaveHistory(rt, db, ""),
-				snaps,
-			);
-			rks_history = line.rks_history;
-			rks_range = line.rks_range;
-			rks_date = line.rks_date;
 		}
 	} catch {
 		/* charts stay empty */

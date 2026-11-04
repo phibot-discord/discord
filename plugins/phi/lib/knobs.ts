@@ -1,23 +1,11 @@
+import { collectRootVars } from "../../../src/render/css.ts";
 import { PHI_CSS } from "../css/bundle.ts";
 
 let parsed: Map<string, string> | undefined;
 
 function knobs(): Map<string, string> {
-	if (parsed) return parsed;
-	const css = PHI_CSS["knobs.css"] || "";
-	const map = new Map<string, string>();
-	for (const block of css.matchAll(/(?::root|html)\s*\{([^{}]*)\}/gi)) {
-		const body = block[1];
-		if (!body) continue;
-		for (const m of body.matchAll(/--([a-z0-9-]+)\s*:\s*([^;]+);/gi)) {
-			const name = m[1];
-			const value = m[2];
-			if (!name || !value) continue;
-			map.set(`--${name}`, value.trim());
-		}
-	}
-	parsed = map;
-	return map;
+	parsed ??= collectRootVars(PHI_CSS["knobs.css"] || "");
+	return parsed;
 }
 
 function knob(name: string, fallback: string): string {

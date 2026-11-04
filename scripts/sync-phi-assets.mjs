@@ -24,29 +24,11 @@ const HTML_FILES = [
 	"b19/b19.css",
 	"userinfo/userinfo.art",
 	"userinfo/userinfo.css",
-	"userinfo/userinfo-old.art",
-	"userinfo/userinfo-old.css",
-	"historyB30/historyB30.art",
-	"historyB30/historyB30.css",
-	"score/score.art",
-	"score/score.css",
-	"lvsco/lvsco.art",
-	"lvsco/lvsco.css",
-	"setting/userSetting.art",
-	"setting/userSetting.css",
 	"update/update.art",
 	"update/update.css",
-	"table/table.art",
-	"table/table.css",
-	"suggest/suggest.art",
-	"suggest/suggest.css",
-	"list/list.art",
-	"list/list.css",
-	"chap/chap.art",
-	"chap/chap.css",
 	"common/common.css",
 ];
-// Jackets are not bundled (`/phi admin downill` clones them); avatars and icons are.
+// Jackets are not bundled (`/admin phi downill` clones them); avatars and icons are.
 const HTML_DIRS = ["avatar", "otherimg", "common/layout", "common/css"];
 const INFO_FILES = [
 	"avatar.txt",
