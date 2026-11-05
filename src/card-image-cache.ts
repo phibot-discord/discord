@@ -6,7 +6,7 @@ import {
 	type UserNotes,
 } from "../plugins/phi/lib/notes.ts";
 
-export const RENDER_VERSION = "v52";
+export const RENDER_VERSION = "v53";
 
 export type CardImageCacheInput = {
 	kind: string;
