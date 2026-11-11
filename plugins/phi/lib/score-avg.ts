@@ -22,6 +22,7 @@ import {
 	rankKey,
 	rankRows,
 } from "./leaderboard.ts";
+import { evictOldest } from "./lru.ts";
 import type { RankBandShow, RankScope } from "./notes.ts";
 
 export { apiSongId };
@@ -340,11 +341,7 @@ function avgKey(name: string, params: object) {
 function remember(key: string, value: Promise<unknown>, ttlMs: number) {
 	avgMem.delete(key);
 	avgMem.set(key, { until: Date.now() + ttlMs, value });
-	while (avgMem.size > AVG_MAX) {
-		const oldest = avgMem.keys().next().value;
-		if (oldest === undefined) break;
-		avgMem.delete(oldest);
-	}
+	evictOldest(avgMem, AVG_MAX);
 }
 
 /** Shared, cached lookups that resolve to null on any failure (never reject) */

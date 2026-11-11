@@ -240,11 +240,15 @@ export async function tapFetch(
 			if (!res.ok) {
 				const text = await res.text().catch(() => "");
 				if (!isOauthWait(res.status, text)) {
+					const code = bodyCode(text);
 					logger.warn(
-						`tap ${method} ${tapUrl(url)} ${res.status} ${ms}ms${text ? ` ${text.slice(0, 160)}` : ""}`,
+						`tap ${method} ${tapUrl(url)} ${res.status} ${ms}ms${code === undefined ? "" : ` code ${code}`}`,
 					);
 				}
-				return new Response(text, { status: res.status, headers: res.headers });
+				return new Response(text || null, {
+					status: res.status,
+					headers: res.headers,
+				});
 			}
 			return res;
 		} catch (err) {
@@ -279,4 +283,13 @@ function tapUrl(url: string | URL) {
 function isOauthWait(status: number, body: string) {
 	if (status !== 400 && status !== 401 && status !== 428) return false;
 	return /authorization_pending|authorization_waiting|slow_down/i.test(body);
+}
+
+export function bodyCode(text: string): number | undefined {
+	try {
+		const code = (JSON.parse(text) as { code?: unknown } | null)?.code;
+		return typeof code === "number" ? code : undefined;
+	} catch {
+		return undefined;
+	}
 }

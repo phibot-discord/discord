@@ -9,6 +9,7 @@ import {
 	type CardImageCacheInput,
 	cardCacheInput,
 	cardCacheParts,
+	cardSlot,
 	parseCachedHeight,
 } from "./card-image-cache.ts";
 import { publicObjectUrl } from "./r2.ts";
@@ -57,6 +58,46 @@ test("save, language, quality, or cache bypass each get a new JPEG cache id", ()
 	assert.notEqual(
 		base,
 		cardEtag(cardCacheParts(sample({ epoch: "123" }), "jpeg")),
+	);
+});
+
+test("a new levels revision gets a new JPEG cache id and keeps the slot version", () => {
+	const a = sample({ levels: "0123456789abcdef" });
+	const b = sample({ levels: "fedcba9876543210" });
+	assert.notDeepEqual(cardCacheParts(a, "jpeg"), cardCacheParts(b, "jpeg"));
+	assert.notEqual(
+		cardEtag(cardCacheParts(a, "jpeg")),
+		cardEtag(cardCacheParts(b, "jpeg")),
+	);
+	assert.equal(cardSlot(a).version, cardSlot(b).version);
+	assert.equal(cardSlot(a).version, cardSlot(sample()).version);
+	const parts = cardCacheParts(a, "jpeg");
+	assert.equal(parts.at(-3), "lv:0123456789ab");
+	assert.equal(parts.at(-2), "v32");
+});
+
+test("no levels revision keeps today's id", () => {
+	const today = [
+		"b30",
+		"user",
+		"save-a",
+		"locale:zh",
+		"fast",
+		"0",
+		"33",
+		"default",
+		"a1",
+		"t1",
+		"s1",
+		"avg:all:blue",
+		"random",
+		"v32",
+		"jpeg",
+	];
+	assert.deepEqual(cardCacheParts(sample(), "jpeg"), today);
+	assert.deepEqual(cardCacheParts(sample({ levels: "" }), "jpeg"), today);
+	assert.ok(
+		!cardCacheParts(sample(), "height").some((p) => p.startsWith("lv:")),
 	);
 });
 
@@ -170,6 +211,34 @@ test("classic style adds no key part; other styles get their own JPEG and height
 		assert.notEqual(a, b);
 		assert.notEqual(b, c);
 	}
+});
+
+test("leaving P3 out of the SD adds a key part only while it is on", () => {
+	const input = (sdExcludeP3?: boolean) =>
+		cardCacheInput({
+			kind: "b30",
+			userId: "u",
+			saveRevision: "s",
+			locale: "en",
+			paintQuality: "fast",
+			epoch: "",
+			count: 33,
+			notes: {
+				theme: "default",
+				showB30Analysis: true,
+				allowApiUsage: true,
+				b30AvgKind: "all",
+				b30AvgColor: "blue",
+			},
+			tagOn: true,
+			statsOn: true,
+			sdExcludeP3,
+		});
+	const parts = (v?: boolean) => cardCacheParts(input(v), "jpeg");
+	assert.deepEqual(parts(), parts(false));
+	assert.equal(parts(true).length, parts(false).length + 1);
+	assert.ok(parts(true).includes("sd:xp3:2"));
+	assert.notEqual(cardEtag(parts(true)), cardEtag(parts(false)));
 });
 
 test("the avg key follows the badge mode the card draws", () => {

@@ -5,6 +5,7 @@ import type { Kv } from "../../../src/sdk/index.ts";
 import type { PhiLocale } from "./card-i18n.ts";
 import type { Catalog } from "./catalog.ts";
 import { type CardMissing, watchExternal } from "./external.ts";
+import { fCompute } from "./fcompute.ts";
 import {
 	type ApFcCounts,
 	apiSongId,
@@ -41,7 +42,7 @@ export type SongCardResult =
 	| { templateId: string; data: Record<string, unknown> }
 	| { error: "unknown_card"; status: 404 };
 
-export const SONG_TEMPLATE = "phi/song/song";
+const SONG_TEMPLATE = "phi/song/song";
 
 export type LookupState =
 	| "ok"
@@ -57,7 +58,7 @@ const PARTIAL_STATES: ReadonlySet<LookupState> = new Set([
 	"unavailable",
 ]);
 
-export type SongRecord = {
+type SongRecord = {
 	score: number;
 	acc: number;
 	fc: boolean;
@@ -65,7 +66,7 @@ export type SongRecord = {
 	rating: string;
 };
 
-export type ApFcCell = { total: number; ap: number; fc: number };
+type ApFcCell = { total: number; ap: number; fc: number };
 
 export type SongLevelRow = {
 	level: LbLevel;
@@ -314,7 +315,7 @@ export async function buildSongCard(
 		board: board.state === "ok" ? board.value : null,
 		levels,
 		state,
-		asOf: (extra.now ?? new Date()).toISOString().slice(0, 10),
+		asOf: fCompute.formatDate(extra.now ?? new Date(), "YYYY-MM-DD"),
 	};
 	// Also when another level's row is missing: the level table would lack it
 	const late = Object.values(state).some((s) => PARTIAL_STATES.has(s));

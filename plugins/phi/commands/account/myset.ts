@@ -1,7 +1,12 @@
 import { defineCommand } from "../../../../src/sdk/index.ts";
 import { parsePhiLocale, resolvePhiLocale } from "../../lib/card-i18n.ts";
 import { knownBackground } from "../../lib/catalog.ts";
-import { getNotes, setNotes, setUserLocale } from "../../lib/notes.ts";
+import {
+	getNotes,
+	type NotesPatch,
+	patchNotes,
+	setUserLocale,
+} from "../../lib/notes.ts";
 import { SETTING_VALUES, userSettingText } from "../../lib/user-setting.ts";
 import { isBanned, phiCatalog, resolveSong } from "../../lib/util.ts";
 
@@ -87,6 +92,7 @@ export default defineCommand({
 			});
 		const bool = onOff(value);
 		let shown = value;
+		const patch: NotesPatch = {};
 		switch (field) {
 			case "lang": {
 				const next = parsePhiLocale(pick(["en", "zh", "ja"], value) || value);
@@ -103,8 +109,8 @@ export default defineCommand({
 				return;
 			}
 			case "theme":
-				notes.theme = pick(["default", "snow", "star", "dss2"], value) || value;
-				shown = notes.theme;
+				patch.theme = pick(["default", "snow", "star", "dss2"], value) || value;
+				shown = patch.theme;
 				break;
 			case "avgkind": {
 				const kind = pick(SETTING_VALUES.avgkind, value);
@@ -112,7 +118,7 @@ export default defineCommand({
 					return invalid(
 						SETTING_VALUES.avgkind.map((v) => `\`${v}\``).join(" / "),
 					);
-				notes.b30AvgKind = kind;
+				patch.b30AvgKind = kind;
 				shown = kind;
 				break;
 			}
@@ -122,7 +128,7 @@ export default defineCommand({
 					return invalid(
 						SETTING_VALUES.avgcolor.map((v) => `\`${v}\``).join(" / "),
 					);
-				notes.b30AvgColor = color;
+				patch.b30AvgColor = color;
 				shown = color;
 				break;
 			}
@@ -132,7 +138,7 @@ export default defineCommand({
 					return invalid(
 						SETTING_VALUES.rankscope.map((v) => `\`${v}\``).join(" / "),
 					);
-				notes.rankScope = scope;
+				patch.rankScope = scope;
 				shown = scope;
 				break;
 			}
@@ -142,7 +148,7 @@ export default defineCommand({
 					return invalid(
 						SETTING_VALUES.rankshow.map((v) => `\`${v}\``).join(" / "),
 					);
-				notes.rankBandShow = show;
+				patch.rankBandShow = show;
 				shown = show;
 				break;
 			}
@@ -152,13 +158,13 @@ export default defineCommand({
 					return invalid(
 						SETTING_VALUES.quality.map((v) => `\`${v}\``).join(" / "),
 					);
-				notes.cardQuality = quality;
+				patch.cardQuality = quality;
 				shown = quality;
 				break;
 			}
 			case "background": {
 				if (["0", "random", "none", "off"].includes(value.toLowerCase())) {
-					notes.cardBackground = undefined;
+					patch.cardBackground = "";
 					shown = "random";
 					break;
 				}
@@ -171,22 +177,22 @@ export default defineCommand({
 					});
 					return;
 				}
-				notes.cardBackground = id;
+				patch.cardBackground = id;
 				shown = hit.song.song;
 				break;
 			}
 			default: {
 				if (bool == null) return invalid("`0` / `on` or `1` / `off`");
-				if (field === "peerwait") notes.peerWait = bool;
-				else if (field === "api") notes.allowApiUsage = bool;
-				else if (field === "analysis") notes.showB30Analysis = bool;
-				else if (field === "tags") notes.showTagAnalysis = bool;
-				else if (field === "stats") notes.showRecordStats = bool;
-				else if (field === "stddevp3") notes.stddevExcludeP3 = bool;
+				if (field === "peerwait") patch.peerWait = bool;
+				else if (field === "api") patch.allowApiUsage = bool;
+				else if (field === "analysis") patch.showB30Analysis = bool;
+				else if (field === "tags") patch.showTagAnalysis = bool;
+				else if (field === "stats") patch.showRecordStats = bool;
+				else if (field === "stddevp3") patch.stddevExcludeP3 = bool;
 				shown = bool ? "on" : "off";
 			}
 		}
-		await setNotes(ctx.db, ctx.userId, notes);
+		await patchNotes(ctx.db, ctx.userId, patch);
 		await ctx.reply({
 			content: `Updated **${field}** → ${shown}. Shared with the web UI.`,
 			ephemeral: true,

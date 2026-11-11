@@ -22,6 +22,7 @@ import {
 import type { PhiRuntime } from "./runtime.ts";
 import type { Save } from "./save.ts";
 import {
+	roundUp,
 	shownGoal,
 	sortTargets,
 	type TargetChart,
@@ -99,10 +100,11 @@ type Row = [id: string, rank: LevelKind, constant: number, status: ChartStatus];
 
 function headOf(save: Save, locale: PhiLocale, title: string) {
 	const rks = save.saveInfo.summary?.rankingScore;
-	const day = new Date().toLocaleDateString(
-		{ en: "en", zh: "zh-CN", ja: "ja" }[locale],
-		{ timeZone: "Asia/Shanghai", dateStyle: "medium" },
-	);
+	const tag = { en: "en", zh: "zh-CN", ja: "ja" }[locale];
+	const day = new Date().toLocaleDateString(tag, {
+		timeZone: "Asia/Shanghai",
+		dateStyle: "medium",
+	});
 	return {
 		brand: "PhiBot",
 		host: SITE_HOST,
@@ -112,6 +114,7 @@ function headOf(save: Save, locale: PhiLocale, title: string) {
 			.filter(Boolean)
 			.join(" · "),
 		accent: ACCENT,
+		lang: tag,
 	};
 }
 
@@ -218,7 +221,7 @@ export async function targetsSnap(
 			)
 			.map((r) => ({
 				...r,
-				need: Number(r.need.toFixed(4)),
+				need: roundUp(r.need, 4),
 				apGain: Number(r.apGain.toFixed(4)),
 			})),
 		"gap",
@@ -244,7 +247,7 @@ export async function targetsSnap(
 				rank: x.rank,
 				c: x.difficulty.toFixed(1),
 				acc: x.acc != null ? `${x.acc.toFixed(2)}%` : "—",
-				need: x.viaAp ? "AP" : `${x.need.toFixed(2)}%`,
+				need: x.viaAp ? "AP" : `${roundUp(x.need, 2).toFixed(2)}%`,
 				...(jacket ? { jacket } : {}),
 			};
 		}),

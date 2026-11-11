@@ -1,12 +1,25 @@
-import { defineCommand } from "../../../../src/sdk/index.ts"
-import { STYLE_OPTION_DESC, sendCard, styleChoices } from "../../lib/send-card.ts"
-import { isBanned } from "../../lib/util.ts"
+import { defineCommand } from "../../../../src/sdk/index.ts";
+import {
+	STYLE_OPTION_DESC,
+	sendCard,
+	styleChoices,
+} from "../../lib/send-card.ts";
+import { isBanned } from "../../lib/util.ts";
 
 export default defineCommand({
-  description: "Score history card: recent updates, B30 changes and RKS trend",
-  options: [{ name: "style", description: STYLE_OPTION_DESC, type: "string", choices: styleChoices("hisb30") }],
-  async execute(ctx, options) {
-    if (await isBanned(ctx, "b19")) return
-    await sendCard(ctx, "hisb30", { style: options.style ? String(options.style) : undefined })
-  },
-})
+	description: "Score history card: recent updates, B30 changes and RKS trend",
+	options: [
+		{
+			name: "style",
+			description: STYLE_OPTION_DESC,
+			type: "string",
+			choices: styleChoices("hisb30"),
+		},
+	],
+	async execute(ctx, options) {
+		if (await isBanned(ctx, "b19")) return;
+		await sendCard(ctx, "hisb30", {
+			style: options.style ? String(options.style) : undefined,
+		});
+	},
+});

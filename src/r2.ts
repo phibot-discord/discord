@@ -1,5 +1,13 @@
+import { evictOldest, evictToBudget } from "../plugins/phi/lib/lru.ts";
 import { cfFetch } from "./cf-fetch.ts";
 import { logger } from "./logger.ts";
+import {
+	parseS3List,
+	type R2S3,
+	r2S3FromEnv,
+	type SignedRequest,
+	s3Request,
+} from "./r2-s3.ts";
 
 type CacheMode = "default" | "no-store";
 
@@ -10,6 +18,7 @@ export type R2Config = {
 	prefix: string;
 	htmlPrefix: string;
 	publicBase: string;
+	s3?: R2S3;
 };
 
 const mem = new Map<string, Buffer>();
@@ -31,11 +40,7 @@ function knownMissing(key: string) {
 function rememberMissing(key: string) {
 	missing.delete(key);
 	missing.set(key, Date.now() + MISSING_TTL_MS);
-	while (missing.size > MISSING_MAX) {
-		const oldest = missing.keys().next().value;
-		if (oldest === undefined) break;
-		missing.delete(oldest);
-	}
+	evictOldest(missing, MISSING_MAX);
 }
 
 function normalizePublicBase(raw: string | undefined): string {
@@ -53,19 +58,15 @@ export function r2BucketName(raw = process.env.CLOUDFLARE_R2_BUCKET) {
 }
 
 export function r2Config(): R2Config {
+	const accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim() || "";
 	return {
-		accountId: process.env.CLOUDFLARE_ACCOUNT_ID?.trim() || "",
+		accountId,
 		apiToken: process.env.CLOUDFLARE_API_TOKEN?.trim() || "",
 		bucket: r2BucketName(),
-		prefix: (process.env.CLOUDFLARE_R2_ILL_PREFIX ?? "original_ill").replace(
-			/\/+$/,
-			"",
-		),
-		htmlPrefix: (process.env.CLOUDFLARE_R2_HTML_PREFIX ?? "html").replace(
-			/\/+$/,
-			"",
-		),
+		prefix: "original_ill",
+		htmlPrefix: "html",
 		publicBase: normalizePublicBase(process.env.CLOUDFLARE_R2_PUBLIC_BASE),
+		s3: r2S3FromEnv(accountId),
 	};
 }
 
@@ -73,9 +74,7 @@ export function r2Config(): R2Config {
 export function r2CacheConfig(): R2Config {
 	return {
 		...r2Config(),
-		bucket: r2BucketName(
-			process.env.CLOUDFLARE_R2_CACHE_BUCKET?.trim() || "phi-web-cache",
-		),
+		bucket: "phi-web-cache",
 		publicBase: "",
 	};
 }
@@ -86,7 +85,7 @@ export function r2Ready(cfg = r2Config()): boolean {
 }
 
 export function r2WriteReady(cfg = r2Config()): boolean {
-	return Boolean(cfg.accountId && cfg.apiToken && cfg.bucket);
+	return Boolean(cfg.bucket && (cfg.s3 || (cfg.accountId && cfg.apiToken)));
 }
 
 export function publicObjectUrl(
@@ -103,10 +102,51 @@ export function publicObjectUrl(
 }
 
 function objectUrl(cfg: R2Config, key: string): string {
+	if (key.split("/").some((p) => p === "." || p === "..")) {
+		throw new Error("r2 key has a dot segment");
+	}
 	return `https://api.cloudflare.com/client/v4/accounts/${cfg.accountId}/r2/buckets/${encodeURIComponent(cfg.bucket)}/objects/${key
 		.split("/")
 		.map(encodeURIComponent)
 		.join("/")}`;
+}
+
+export function objectRequest(
+	cfg: R2Config,
+	method: string,
+	key: string,
+	body?: Uint8Array,
+): SignedRequest {
+	if (cfg.s3) return s3Request(cfg.s3, cfg.bucket, method, key, { body });
+	return {
+		url: objectUrl(cfg, key),
+		headers: { Authorization: `Bearer ${cfg.apiToken}` },
+	};
+}
+
+export function listRequest(
+	cfg: R2Config,
+	prefix: string,
+	cursor?: string,
+): SignedRequest {
+	if (cfg.s3) {
+		return s3Request(cfg.s3, cfg.bucket, "GET", undefined, {
+			query: {
+				"list-type": "2",
+				"max-keys": "1000",
+				prefix,
+				...(cursor ? { "continuation-token": cursor } : {}),
+			},
+		});
+	}
+	const url = new URL(objectUrl(cfg, "").replace(/\/$/, ""));
+	url.searchParams.set("prefix", prefix);
+	url.searchParams.set("per_page", "1000");
+	if (cursor) url.searchParams.set("cursor", cursor);
+	return {
+		url: url.toString(),
+		headers: { Authorization: `Bearer ${cfg.apiToken}` },
+	};
 }
 
 function remember(key: string, buf: Buffer) {
@@ -115,12 +155,26 @@ function remember(key: string, buf: Buffer) {
 	mem.delete(key);
 	mem.set(key, buf);
 	memBytes += buf.byteLength;
-	while (memBytes > MEM_MAX_BYTES && mem.size > 1) {
-		const oldest = mem.keys().next().value as string;
-		const evicted = mem.get(oldest);
-		mem.delete(oldest);
-		if (evicted) memBytes -= evicted.byteLength;
-	}
+	memBytes = evictToBudget(
+		mem,
+		memBytes,
+		MEM_MAX_BYTES,
+		(value) => value.byteLength,
+	);
+}
+
+let lastReadError: number | undefined;
+
+function recordR2Error() {
+	lastReadError = performance.now();
+}
+
+export function r2ErrorSince(t: number): boolean {
+	return lastReadError !== undefined && lastReadError >= t;
+}
+
+export function resetR2ErrorForTest() {
+	lastReadError = undefined;
 }
 
 async function readPublic(
@@ -132,6 +186,7 @@ async function readPublic(
 	const res = await cfFetch(url);
 	if (res.ok) return Buffer.from(await res.arrayBuffer());
 	if (res.status === 404) return false;
+	recordR2Error();
 	logger.warn(`r2 public ${res.status} ${key}`);
 	return undefined;
 }
@@ -140,12 +195,12 @@ async function readApi(
 	cfg: R2Config,
 	key: string,
 ): Promise<Buffer | false | undefined> {
-	if (!cfg.accountId || !cfg.apiToken || !cfg.bucket) return undefined;
-	const res = await cfFetch(objectUrl(cfg, key), {
-		headers: { Authorization: `Bearer ${cfg.apiToken}` },
-	});
+	if (!r2WriteReady(cfg)) return undefined;
+	const req = objectRequest(cfg, "GET", key);
+	const res = await cfFetch(req.url, { headers: req.headers });
 	if (res.ok) return Buffer.from(await res.arrayBuffer());
 	if (res.status === 404) return false;
+	recordR2Error();
 	logger.warn(`r2 get ${res.status} ${key}`);
 	return undefined;
 }
@@ -162,6 +217,7 @@ async function loadR2Object(key: string): Promise<Buffer | false | undefined> {
 			const pub = await readPublic(cfg, key);
 			if (Buffer.isBuffer(pub) || pub === false) return pub;
 		} catch (err) {
+			recordR2Error();
 			// Requests already in flight all fail together; report the outage once
 			if (Date.now() >= publicBrokenUntil) {
 				logger.warn(
@@ -204,7 +260,9 @@ async function openStream(
 	}
 	await res.body?.cancel().catch(() => undefined);
 	if (res.status === 404) return false;
-	logger.warn(`r2 stream ${res.status} ${url.replace(/^.*\/objects\//, "")}`);
+	logger.warn(
+		`r2 stream ${res.status} ${new URL(url).pathname.replace(/^.*\/objects\//, "")}`,
+	);
 	return undefined;
 }
 
@@ -234,9 +292,8 @@ export async function streamR2Object(
 		}
 	}
 	if (!r2WriteReady(cfg)) return undefined;
-	const got = await openStream(objectUrl(cfg, k), {
-		Authorization: `Bearer ${cfg.apiToken}`,
-	});
+	const req = objectRequest(cfg, "GET", k);
+	const got = await openStream(req.url, req.headers);
 	if (got === false) rememberMissing(k);
 	return got || undefined;
 }
@@ -290,14 +347,15 @@ export async function putR2Object(
 		throw new Error("R2 write is not configured");
 	}
 	const k = key.replace(/^\//, "");
+	const req = objectRequest(cfg, "PUT", k, body);
 	const headers: Record<string, string> = {
-		Authorization: `Bearer ${cfg.apiToken}`,
+		...req.headers,
 		"Content-Type": contentType,
 	};
 	if (extra.contentDisposition) {
 		headers["Content-Disposition"] = extra.contentDisposition;
 	}
-	const res = await cfFetch(objectUrl(cfg, k), {
+	const res = await cfFetch(req.url, {
 		method: "PUT",
 		headers,
 		body,
@@ -320,15 +378,12 @@ export async function listR2Keys(
 	const keys: string[] = [];
 	let cursor: string | undefined;
 	for (;;) {
-		const url = new URL(objectUrl(cfg, "").replace(/\/$/, ""));
-		url.searchParams.set("prefix", prefix);
-		url.searchParams.set("per_page", "1000");
-		if (cursor) url.searchParams.set("cursor", cursor);
-		const res = await cfFetch(url.toString(), {
-			headers: { Authorization: `Bearer ${cfg.apiToken}` },
-		});
+		const req = listRequest(cfg, prefix, cursor);
+		const res = await cfFetch(req.url, { headers: req.headers });
 		if (!res.ok) throw new Error(`R2 list ${prefix} failed: ${res.status}`);
-		const body = (await res.json()) as {
+		const body = (
+			cfg.s3 ? parseS3List(await res.text()) : await res.json()
+		) as {
 			result?: { key?: unknown }[];
 			result_info?: { cursor?: unknown; is_truncated?: unknown };
 		};
@@ -352,15 +407,12 @@ export async function listR2Objects(
 	const out: R2Listed[] = [];
 	let cursor: string | undefined;
 	for (;;) {
-		const url = new URL(objectUrl(cfg, "").replace(/\/$/, ""));
-		url.searchParams.set("prefix", prefix);
-		url.searchParams.set("per_page", "1000");
-		if (cursor) url.searchParams.set("cursor", cursor);
-		const res = await cfFetch(url.toString(), {
-			headers: { Authorization: `Bearer ${cfg.apiToken}` },
-		});
+		const req = listRequest(cfg, prefix, cursor);
+		const res = await cfFetch(req.url, { headers: req.headers });
 		if (!res.ok) throw new Error(`R2 list ${prefix} failed: ${res.status}`);
-		const body = (await res.json()) as {
+		const body = (
+			cfg.s3 ? parseS3List(await res.text()) : await res.json()
+		) as {
 			result?: { key?: unknown; size?: unknown; etag?: unknown }[];
 			result_info?: { cursor?: unknown; is_truncated?: unknown };
 		};
@@ -384,9 +436,10 @@ export async function deleteR2Object(
 	cfg = r2Config(),
 ): Promise<void> {
 	if (!r2WriteReady(cfg)) throw new Error("R2 write is not configured");
-	const res = await cfFetch(objectUrl(cfg, key), {
+	const req = objectRequest(cfg, "DELETE", key);
+	const res = await cfFetch(req.url, {
 		method: "DELETE",
-		headers: { Authorization: `Bearer ${cfg.apiToken}` },
+		headers: req.headers,
 	});
 	if (!res.ok && res.status !== 404) {
 		throw new Error(`R2 DELETE ${key} failed: ${res.status}`);

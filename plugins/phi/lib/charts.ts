@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import sharp from "sharp";
 import type { TagRadar } from "./b30-analysis.ts";
+import { type CacheFiles, markFileUsed, pruneToBudget } from "./disk-budget.ts";
 
 export type LineSeg = [number, number, number, number];
 
@@ -22,7 +23,7 @@ function esc(s: string) {
 	);
 }
 
-function percentLineChartSvg(
+export function percentLineChartSvg(
 	segs: LineSeg[],
 	opts: { stroke?: string; width?: number; height?: number } = {},
 ) {
@@ -131,10 +132,19 @@ export async function tagRadarPlotPng(radar: TagRadar) {
 		.toBuffer();
 }
 
+const RADAR_CACHE_BYTES = 16 * 1024 * 1024;
+const RADAR_FILES: CacheFiles = {
+	setting: "PHI_RADAR_CACHE",
+	folders: [""],
+	nested: false,
+	name: /^[0-9a-f]{20}\.png$/,
+};
+
 /** Keyed by the SVG source, so an already-plotted radar skips the rasterisation */
 async function radarPlotFileSrc(radar: TagRadar) {
 	const svg = tagRadarPlotSvg(radar, 2);
-	const dir = join(tmpdir(), "phi-tag-radar");
+	const dir =
+		process.env.PHI_RADAR_CACHE?.trim() || join(tmpdir(), "phi-tag-radar");
 	const file = join(
 		dir,
 		`${createHash("sha1").update(svg).digest("hex").slice(0, 20)}.png`,
@@ -147,7 +157,9 @@ async function radarPlotFileSrc(radar: TagRadar) {
 		const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
 		writeFileSync(tmp, png);
 		renameSync(tmp, file);
+		pruneToBudget(dir, RADAR_CACHE_BYTES, RADAR_FILES);
 	}
+	markFileUsed(file);
 	return pathToFileURL(file).href;
 }
 
@@ -159,27 +171,5 @@ export async function tagRadarHtml(radar: TagRadar) {
 		`<img class="tag-radar-plot" width="200" height="184" src="${src}" style="width:200px;height:184px;max-width:200px;max-height:184px;display:block;flex:none;padding:0;margin:0;object-fit:fill;position:relative;z-index:2;top:auto;right:auto;bottom:auto;left:auto;transform:none;min-width:200px;min-height:184px;"/>` +
 		radarLabels(radar) +
 		`</div>`
-	);
-}
-
-/** userinfo.art draws its rks/acc lines as percent-coordinate <line>s; Takumi wants paths */
-export function polishSvgCharts(html: string) {
-	return html.replace(
-		/<svg\b[^>]*>([\s\S]*?)<\/svg>/g,
-		(full, inner: string) => {
-			const hits = [
-				...inner.matchAll(
-					/<line\b[^>]*x1="([\d.]+)%"[^>]*y1="([\d.]+)%"[^>]*x2="([\d.]+)%"[^>]*y2="([\d.]+)%"[^>]*\/?\s*>/g,
-				),
-			];
-			if (!hits.length) return full;
-			const segs: LineSeg[] = hits.map((h) => [
-				Number(h[1]),
-				Number(h[2]),
-				Number(h[3]),
-				Number(h[4]),
-			]);
-			return percentLineChartSvg(segs);
-		},
 	);
 }

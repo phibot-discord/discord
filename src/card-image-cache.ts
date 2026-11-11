@@ -6,7 +6,7 @@ import {
 	type UserNotes,
 } from "../plugins/phi/lib/notes.ts";
 
-export const RENDER_VERSION = "v53";
+export const RENDER_VERSION = "v57";
 
 export type CardImageCacheInput = {
 	kind: string;
@@ -20,12 +20,14 @@ export type CardImageCacheInput = {
 	analysisFlag: string;
 	tagFlag: string;
 	statsFlag: string;
+	sdFlag?: string;
 	avgFlag: string;
 	background: string;
 	/** Layout style; "classic" adds no key part so classic etags stay stable */
 	style: string;
 	/** Kind-specific discriminator (e.g. the per-song card's chart, level and day) */
 	extra?: string;
+	levels?: string;
 	renderVersion: string;
 };
 
@@ -50,8 +52,10 @@ export function cardCacheInput(args: {
 	>;
 	tagOn: boolean;
 	statsOn: boolean;
+	sdExcludeP3?: boolean;
 	style?: string;
 	extra?: string;
+	levels?: string;
 }): CardImageCacheInput {
 	const { notes } = args;
 	return {
@@ -67,10 +71,12 @@ export function cardCacheInput(args: {
 		analysisFlag: notes.showB30Analysis === false ? "a0" : "a1",
 		tagFlag: args.tagOn ? "t1" : "t0",
 		statsFlag: args.statsOn ? "s1" : "s0",
+		sdFlag: args.sdExcludeP3 ? "sd:xp3:2" : undefined,
 		avgFlag: avgFlag(notes),
 		background: notes.cardBackground?.trim() || "random",
 		style: args.style || "classic",
 		extra: args.extra,
+		levels: args.levels,
 	};
 }
 
@@ -113,12 +119,14 @@ export function cardCacheParts(
 		input.analysisFlag,
 		input.tagFlag,
 		input.statsFlag,
+		...(input.sdFlag ? [input.sdFlag] : []),
 		input.avgFlag,
 		input.background || "random",
 		...(input.style && input.style !== "classic"
 			? [`style:${input.style}`]
 			: []),
 		...(input.extra ? [input.extra] : []),
+		...(input.levels ? [`lv:${input.levels.slice(0, 12)}`] : []),
 		input.renderVersion,
 		suffix,
 	];

@@ -12,13 +12,14 @@ const LEVEL_COLOR: Record<string, string> = {
 	AT: "#4a505d",
 };
 
-export type SnapHead = {
+type SnapHead = {
 	brand: string;
 	host: string;
 	title: string;
 	player: string;
 	meta: string;
 	accent: string;
+	lang?: string;
 };
 
 export type SnapCell = { clear: number; fc: number; ap: number; total: number };
@@ -110,8 +111,8 @@ function foot(d: SnapHead): string {
 	return `<div class="foot"><span>${escapeHtml(d.host)}</span></div>`;
 }
 
-const page = (css: string, body: string) =>
-	`<!doctype html><html><head><meta charset="utf-8"><style>${BASE}${css}</style></head><body><div class="snap">${body}</div></body></html>`;
+const page = (css: string, body: string, lang?: string) =>
+	`<!doctype html>${lang ? `<html lang="${escapeHtml(lang)}">` : "<html>"}<head><meta charset="utf-8"><style>${BASE}${css}</style></head><body><div class="snap">${body}</div></body></html>`;
 
 function cellHtml(
 	cell: SnapCell | null,
@@ -150,6 +151,7 @@ export function progressSnapHtml(d: ProgressSnap): string {
 	return page(
 		PROGRESS_CSS,
 		`${head(d)}<div class="grid"><div class="row row-head"><div class="k">${escapeHtml(d.labels.constant)}</div>${levelHead}</div>${rows}${totals}</div><div class="legend">${escapeHtml(d.labels.legend)}</div>${foot(d)}`,
+		d.lang,
 	);
 }
 
@@ -176,5 +178,6 @@ export function targetsSnapHtml(d: TargetsSnap): string {
 	return page(
 		TARGETS_CSS,
 		`${head(d)}${list}<div style="height:24px"></div>${foot(d)}`,
+		d.lang,
 	);
 }

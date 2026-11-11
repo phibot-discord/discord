@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { kvKey } from "../plugins/phi/lib/const.ts";
+import { evictOldest, evictToBudget } from "../plugins/phi/lib/lru.ts";
 import { runInBackground } from "./background.ts";
 import { parseCachedHeight } from "./card-image-cache.ts";
 import type { KvStore } from "./kv.ts";
@@ -29,22 +30,18 @@ function rememberPng(key: string, bytes: Buffer) {
 	pngBufferCache.delete(key);
 	pngBufferCache.set(key, bytes);
 	pngBufferBytes += bytes.byteLength;
-	while (pngBufferBytes > PNG_BUFFER_CACHE_BYTES && pngBufferCache.size > 1) {
-		const oldest = pngBufferCache.keys().next().value;
-		if (oldest === undefined) break;
-		const evicted = pngBufferCache.get(oldest);
-		pngBufferCache.delete(oldest);
-		if (evicted) pngBufferBytes -= evicted.byteLength;
-	}
+	pngBufferBytes = evictToBudget(
+		pngBufferCache,
+		pngBufferBytes,
+		PNG_BUFFER_CACHE_BYTES,
+		(value) => value.byteLength,
+	);
 }
 
 function rememberHeightMem(id: string, height: number) {
 	heightMem.delete(id);
-	if (heightMem.size >= HEIGHT_MEM_MAX) {
-		const oldest = heightMem.keys().next().value;
-		if (oldest !== undefined) heightMem.delete(oldest);
-	}
 	heightMem.set(id, height);
+	evictOldest(heightMem, HEIGHT_MEM_MAX);
 }
 
 function heightCacheKey(id: string) {
@@ -191,13 +188,19 @@ export async function readCachedPng(
 	return { bytes, store: "kv" };
 }
 
+const cleanedDirs = new Map<string, string>();
+const CLEANED_MAX = 4_000;
+
 /** Every file in the kind's folder that is not of the current version: the new card replaces them */
 async function dropStaleCards(dir: string, current: string) {
+	if (cleanedDirs.get(dir) === current) return;
 	const cfg = r2CacheConfig();
 	const stale = (await listR2Keys(dir, cfg)).filter(
 		(k) => !k.startsWith(current),
 	);
 	for (const k of stale) await deleteR2Object(k, cfg);
+	if (cleanedDirs.size >= CLEANED_MAX) cleanedDirs.clear();
+	cleanedDirs.set(dir, current);
 	if (stale.length) logger.info(`card cache: ${stale.length} stale removed`);
 }
 

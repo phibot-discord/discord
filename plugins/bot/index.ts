@@ -1,6 +1,6 @@
-import { definePlugin } from "../../src/sdk/index.ts"
+import { definePlugin } from "../../src/sdk/index.ts";
 
 export default definePlugin({
-  name: "bot",
-  description: "Host admin commands",
-})
+	name: "bot",
+	description: "Host admin commands",
+});

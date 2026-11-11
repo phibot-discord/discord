@@ -3,6 +3,8 @@ import { logger, withDiscordUid } from "../../../src/logger.ts";
 import type { Kv } from "../../../src/sdk/index.ts";
 import { ensureSongInfo } from "../../../src/song-info.ts";
 import { kvKey } from "./const.ts";
+import { evictOldest } from "./lru.ts";
+import { isSessionAcceptedError, PhigrosCloudError } from "./phigros.ts";
 import type { PhiRuntime } from "./runtime.ts";
 import type { Save, SavePayload } from "./save.ts";
 import { isTapApiFailure, tapCnProxyUrl } from "./tapapi.ts";
@@ -48,14 +50,6 @@ function saveDropGen(token: string): number {
 	return saveDrops.get(token) ?? 0;
 }
 
-function evictOldest(map: Map<string, unknown>, max: number) {
-	while (map.size > max) {
-		const oldest = map.keys().next().value;
-		if (oldest === undefined) break;
-		map.delete(oldest);
-	}
-}
-
 function rememberBlob(
 	token: string,
 	rev: string | undefined,
@@ -93,11 +87,7 @@ const SESSION_REGION_MAX = 500;
 function rememberRegion(userId: string, global: boolean) {
 	sessionRegion.delete(userId);
 	sessionRegion.set(userId, global);
-	while (sessionRegion.size > SESSION_REGION_MAX) {
-		const oldest = sessionRegion.keys().next().value;
-		if (oldest === undefined) break;
-		sessionRegion.delete(oldest);
-	}
+	evictOldest(sessionRegion, SESSION_REGION_MAX);
 }
 
 export function asSessionToken(raw: unknown): string | undefined {
@@ -267,6 +257,13 @@ async function fetchSaveInfo(rt: PhiRuntime, token: string, global: boolean) {
 	return user;
 }
 
+function attemptText(global: boolean, err: unknown): string {
+	const name = err instanceof Error ? err.name : typeof err;
+	const status = err instanceof PhigrosCloudError ? err.status : undefined;
+	const code = err instanceof PhigrosCloudError ? err.code : undefined;
+	return `${global ? "gb" : "cn"} ${name} ${status ?? "-"} ${code ?? "-"}`;
+}
+
 export type UpdateSaveOpts = {
 	/** Token to bind; fails when the user already has one */
 	token?: string;
@@ -317,8 +314,18 @@ async function updateSaveFor(
 	try {
 		user = await fetchSaveInfo(rt, token, preferred);
 	} catch (err) {
-		if (opts.global != null || isTapApiFailure(err)) throw err;
-		user = await fetchSaveInfo(rt, token, !preferred);
+		if (
+			opts.global != null ||
+			isSessionAcceptedError(err) ||
+			isTapApiFailure(err)
+		)
+			throw err;
+		user = await fetchSaveInfo(rt, token, !preferred).catch((other) => {
+			logger.warn(
+				`region fallback failed (${sessionRegion.has(userId) ? "remembered" : "guessed"}): ${attemptText(preferred, err)}; ${attemptText(!preferred, other)}`,
+			);
+			throw other;
+		});
 	}
 	rememberRegion(userId, user.global);
 	if (await bannedJob) throw new Error("This sessionToken is banned.");
@@ -387,8 +394,21 @@ async function updateSaveFor(
 		}),
 		snapshotB30(db, userId, save, snapsJob),
 		history
-			.then((m) => m.applySaveToHistory(rt, db, token, save, historyJob))
-			.catch(() => undefined),
+			.then((m) =>
+				m
+					.applySaveToHistory(rt, db, token, save, historyJob)
+					.catch((err: unknown) => {
+						logger.warn(
+							`history not saved, retrying: ${err instanceof Error ? err.message : err}`,
+						);
+						return m.applySaveToHistory(rt, db, token, save);
+					}),
+			)
+			.catch((err: unknown) => {
+				logger.error(
+					`history not saved: ${err instanceof Error ? err.message : err}`,
+				);
+			}),
 	]);
 	// Unbound elsewhere: that unbind deleted the blob, so forget the copy read above
 	if (await orphaned()) blobMem.delete(token);

@@ -78,6 +78,7 @@ let syncAliasesSha: string | undefined;
 /** Which cached info set is in the VFS, so an unchanged sync state does not re-read /tmp */
 let mountedFor: string | undefined;
 let initedCommit: string | undefined;
+let initedLevels: string | undefined;
 let checkedAt = 0;
 let inflight: Promise<void> | undefined;
 /**
@@ -108,6 +109,10 @@ export function loadedCatalogRevision(): string {
 	return initedCommit ?? catalogRevision();
 }
 
+export function loadedLevelsRevision(): string {
+	return initedLevels ?? "";
+}
+
 /** Approved-alias snapshot sha from the last `_sync/info.json` read; undefined until ill-sync writes one */
 export function aliasesSha(): string | undefined {
 	return syncAliasesSha;
@@ -128,6 +133,7 @@ export function resetSongInfoForTest() {
 	syncAliasesSha = undefined;
 	mountedFor = undefined;
 	initedCommit = undefined;
+	initedLevels = undefined;
 	checkedAt = 0;
 	inflight = undefined;
 	staged = undefined;
@@ -193,10 +199,6 @@ export function applyNotesInfo(
 	mountInfoFile(assets, "notesInfo.json", buf);
 }
 
-function infoPrefix(): string {
-	return (process.env.CLOUDFLARE_R2_INFO_PREFIX ?? "info").replace(/\/+$/, "");
-}
-
 function parseState(buf: Buffer | undefined): InfoSyncState | undefined {
 	if (!buf?.byteLength) return undefined;
 	try {
@@ -259,7 +261,7 @@ export async function hydrateSongInfo(
 	opts: HydrateOpts,
 ): Promise<HydrateResult> {
 	const files = opts.files ?? INFO_FILES;
-	const prefix = (opts.prefix ?? infoPrefix()).replace(/\/+$/, "");
+	const prefix = (opts.prefix ?? "info").replace(/\/+$/, "");
 	const state = parseState(await opts.getObject(INFO_STATE_KEY));
 	// Alias sync does not wait for `pending`; an unreadable state keeps the last sha
 	if (state) {
@@ -416,7 +418,7 @@ export async function applyKvLevels(
 			deps.getNotes ??
 			(r2Ready()
 				? () =>
-						fetchR2Object(`${infoPrefix()}/notesInfo.json`, {
+						fetchR2Object("info/notesInfo.json", {
 							cache: "no-store",
 						})
 				: undefined);
@@ -474,9 +476,11 @@ async function refresh(): Promise<void> {
 /** Re-parse the mounted info files into `getInfo` when they moved past what it holds */
 export async function reloadCatalog(assets = assetsDir()): Promise<boolean> {
 	const rev = catalogRevision();
+	const levels = kvLevelsSha ?? syncLevelsSha;
 	if (initedCommit === rev) return false;
 	await getInfo.init(assets);
 	initedCommit = rev;
+	initedLevels = levels;
 	for (const fn of reloadListeners) {
 		try {
 			fn();

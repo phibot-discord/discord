@@ -10,6 +10,7 @@ import type { Kv } from "../../../src/sdk/index.ts";
 import { chartTagHeaders, chartTagUrl } from "./chart-tags-api.ts";
 import { kvKey } from "./const.ts";
 import { getInfo } from "./get-info.ts";
+import { TtlLru } from "./lru.ts";
 
 /**
  * Anonymous per-chart standings from phib19.top; our users are placed by accuracy
@@ -592,37 +593,6 @@ export async function fetchAccRanks(
 }
 
 // ---------------------------------------------------------------- caches
-
-class TtlLru<V> {
-	private map = new Map<string, { until: number; value: V }>();
-	constructor(private max: number) {}
-
-	has(key: string) {
-		const hit = this.map.get(key);
-		if (!hit) return false;
-		if (Date.now() < hit.until) return true;
-		this.map.delete(key);
-		return false;
-	}
-
-	get(key: string): V | undefined {
-		return this.has(key) ? this.map.get(key)?.value : undefined;
-	}
-
-	set(key: string, value: V, ttlMs: number) {
-		this.map.delete(key);
-		this.map.set(key, { until: Date.now() + ttlMs, value });
-		while (this.map.size > this.max) {
-			const oldest = this.map.keys().next().value;
-			if (oldest === undefined) break;
-			this.map.delete(oldest);
-		}
-	}
-
-	clear() {
-		this.map.clear();
-	}
-}
 
 /** A rank row and when phib19 answered it; row null = an unusable answer */
 type RankCell = { row: AccRankRow | null; at: number };

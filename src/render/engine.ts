@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { basename } from "node:path";
 import {
 	type ImageSource,
 	type Node,
@@ -7,6 +8,7 @@ import {
 } from "@takumi-rs/core";
 import sharp from "sharp";
 import { fromHtml } from "takumi-js/helpers/html";
+import { evictOldest } from "../../plugins/phi/lib/lru.ts";
 import { logger } from "../logger.ts";
 import { renderLock } from "../render-lock.ts";
 import type {
@@ -15,8 +17,6 @@ import type {
 	RenderFormat,
 	TemplateDefinition,
 } from "../sdk/index.ts";
-import { exists } from "../vfs.ts";
-import { readAssetCached } from "./asset-cache.ts";
 import {
 	collectRootVars,
 	collectStylesheets,
@@ -27,7 +27,7 @@ import {
 	stripUnsupportedCss,
 } from "./css.ts";
 import { PHI_FONT_FAMILIES } from "./fonts.ts";
-import { type ImageAsset, rewriteLocalUrls } from "./html.ts";
+import { type ImageAsset, readLocalImage, rewriteLocalUrls } from "./html.ts";
 import {
 	fitPaint,
 	type PaintQuality,
@@ -53,7 +53,7 @@ export const MEASURE_SLACK_PX = 24;
 const heightCache = new Map<string, number>();
 const HEIGHT_CACHE_MAX = 200;
 
-/** Scaling wrapper and canvas filler; both passes style them, so they share one parsed tree */
+/** Root wrapper and canvas filler; both passes style them, so they share one parsed tree */
 function wrapPixelRoot(html: string) {
 	const root = `<div class="phi-pixel-fill"></div><div class="phi-pixel-root">`;
 	if (/<body\b/i.test(html)) {
@@ -71,23 +71,21 @@ function rootBoxCss(cssWidth: number) {
 
 function measureRootCss(cssWidth: number) {
 	return `.phi-pixel-fill { display: none !important; }
-.phi-pixel-root { width: ${cssWidth}px !important; transform: none !important; transform-origin: 0 0 !important; overflow: visible !important; }`;
+.phi-pixel-root { position: relative !important; z-index: 0 !important; width: ${cssWidth}px !important; overflow: visible !important; }`;
 }
 
-/** Fill every device pixel: a filler behind the scaled root, and a min-height so `.background` covers the card */
+/** Fill every device pixel: a filler behind the root, and a min-height so `.background` covers the card */
 function paintRootCss(cssWidth: number, paint: PaintSize) {
+	const fill = Math.ceil(paint.width / paint.ratio);
 	const cover = Math.ceil(paint.height / paint.ratio);
-	const scale = paint.ratio === 1 ? "none" : `scale(${paint.ratio})`;
-	return `.phi-pixel-fill { display: block !important; position: absolute !important; left: 0 !important; top: 0 !important; width: ${paint.width}px !important; height: ${paint.height}px !important; margin: 0 !important; background: inherit !important; }
-.phi-pixel-root { width: ${cssWidth}px !important; min-height: ${cover}px !important; transform: ${scale}; transform-origin: 0 0 !important; overflow: visible !important; }`;
+	return `.phi-pixel-fill { display: block !important; position: absolute !important; left: 0 !important; top: 0 !important; width: ${fill}px !important; height: ${cover}px !important; margin: 0 !important; background: inherit !important; }
+.phi-pixel-root { position: relative !important; z-index: 0 !important; width: ${cssWidth}px !important; min-height: ${cover}px !important; overflow: visible !important; }`;
 }
 
 function rememberHeight(key: string, height: number) {
-	if (heightCache.size >= HEIGHT_CACHE_MAX) {
-		const oldest = heightCache.keys().next().value;
-		if (oldest !== undefined) heightCache.delete(oldest);
-	}
+	heightCache.delete(key);
 	heightCache.set(key, height);
+	evictOldest(heightCache, HEIGHT_CACHE_MAX);
 }
 
 const cssTransformCache = new Map<string, string>();
@@ -110,11 +108,8 @@ function transformSheet(
 		return hit;
 	}
 	const out = stripUnsupportedCss(resolveCssVars(sheet, vars));
-	if (cssTransformCache.size >= CSS_CACHE_MAX) {
-		const oldest = cssTransformCache.keys().next().value;
-		if (oldest !== undefined) cssTransformCache.delete(oldest);
-	}
 	cssTransformCache.set(key, out);
+	evictOldest(cssTransformCache, CSS_CACHE_MAX);
 	return out;
 }
 
@@ -139,7 +134,7 @@ function ext(format: RenderFormat) {
 	return format === "jpeg" ? "jpg" : format;
 }
 
-function collectCssImages(css: string): ImageAsset[] {
+function collectCssImages(css: string, missing: Set<string>): ImageAsset[] {
 	const out: ImageAsset[] = [];
 	const re = /url\("?(file:[^")]+|phi-css:[^")]+)"?\)/gi;
 	const seen = new Set<string>();
@@ -154,7 +149,8 @@ function collectCssImages(css: string): ImageAsset[] {
 		const file = src.startsWith("file:")
 			? decodeURIComponent(src.replace(/^file:\/\//, ""))
 			: src;
-		if (exists(file)) out.push({ src, data: readAssetCached(file) });
+		const data = readLocalImage(file, missing);
+		if (data) out.push({ src, data });
 		m = re.exec(css);
 	}
 	return out;
@@ -292,16 +288,23 @@ export class RenderEngine {
 			.digest("hex");
 		const sharedSheets = rawSheets.map((s) => transformSheet(s, vars, varsKey));
 		const tAssets = performance.now();
+		const missing = new Set(rewritten.missingImages);
+		const cssImages = sharedSheets.flatMap((s) => collectCssImages(s, missing));
+		const missingImages = [...missing];
+		if (missingImages.length) {
+			const names = missingImages.slice(0, 5).map((f) => basename(f));
+			logger.warn(
+				`card ${id}: ${missingImages.length} image(s) missing: ${names.join(", ")}`,
+			);
+		}
 		const local = await fitPaintImages(
-			[...rewritten.images, ...sharedSheets.flatMap(collectCssImages)].map(
-				(i) => ({
-					src: i.src,
-					data: i.data,
-					cache: "auto" as const,
-				}),
-			),
+			[...rewritten.images, ...cssImages].map((i) => ({
+				src: i.src,
+				data: i.data,
+				cache: "auto" as const,
+			})),
 		);
-		// One tree for both passes (scale lives in the per-pass CSS); emoji are fetched here, before the raster lock
+		// One tree for both passes (the pixel ratio is a render option); emoji are fetched here, before the raster lock
 		const remote = await withRemoteImages(
 			fromHtml(wrapPixelRoot(prepared)).node,
 			{ emoji: mayHaveEmoji(prepared) },
@@ -331,21 +334,24 @@ export class RenderEngine {
 		const fontFamilies = [...PHI_FONT_FAMILIES];
 		const paintLocked = (node: Node, images: ImageSource[]) =>
 			renderLock.run(async () => {
-				let measureMs: number | undefined;
-				if (!height) {
+				const measureHeight = async (ratio: number) => {
 					signal?.throwIfAborted();
-					const tMeasure = performance.now();
 					const measured = await renderer.measure(node, {
-						width,
-						height: MEASURE_VIEWPORT_H,
+						width: Math.round(width * ratio),
+						height: Math.round(MEASURE_VIEWPORT_H * ratio),
+						devicePixelRatio: ratio,
 						css: [...sharedSheets, rootBoxCss(width), measureRootCss(width)],
 						images,
 						fontFamilies,
 						lang: "zh-CN",
 						signal,
 					});
-					const boxH = measured.height || 0;
-					const extent = Math.max(1, Math.ceil(contentExtent(measured)));
+					const boxW = (measured.width || 0) / ratio;
+					const boxH = (measured.height || 0) / ratio;
+					const extent = Math.max(
+						1,
+						Math.ceil(contentExtent(measured) / ratio),
+					);
 					let raw = Math.max(boxH, extent);
 					if (
 						extent >= MEASURE_VIEWPORT_H - 1 &&
@@ -354,16 +360,31 @@ export class RenderEngine {
 					) {
 						raw = boxH;
 					}
-					height = Math.min(
+					const using = Math.min(
 						MEASURE_VIEWPORT_H,
 						Math.max(1, Math.ceil(raw) + MEASURE_SLACK_PX),
 					);
+					logger.info(
+						`measured @${ratio}x box ${boxW}x${boxH} content ${extent} using ${using}`,
+					);
+					return using;
+				};
+				let measureMs: number | undefined;
+				if (!height) {
+					const tMeasure = performance.now();
+					height = await measureHeight(PIXEL_RATIO);
+					const { ratio } = fitPaint(
+						width,
+						height,
+						PIXEL_RATIO,
+						paintQuality,
+						maxRatio,
+					);
+					if (ratio !== PIXEL_RATIO) height = await measureHeight(ratio);
 					measureMs = performance.now() - tMeasure;
 					if (heightKey) heightCached = "miss";
-					logger.info(
-						`measured box ${measured.width}x${measured.height} content ${extent} using ${height}`,
-					);
-					if (heightKey && height > 64) rememberHeight(heightKey, height);
+					if (heightKey && height > 64 && !missingImages.length)
+						rememberHeight(heightKey, height);
 				}
 
 				const paint = fitPaint(
@@ -383,6 +404,7 @@ export class RenderEngine {
 				const raw = await renderer.render(node, {
 					width: paint.width,
 					height: paint.height,
+					devicePixelRatio: paint.ratio,
 					format: "raw",
 					css: [...sharedSheets, rootBoxCss(width), paintRootCss(width, paint)],
 					images,
@@ -450,6 +472,7 @@ export class RenderEngine {
 				paintMs: ms,
 				heightCache: heightCached,
 			},
+			...(missingImages.length ? { missingImages } : {}),
 		};
 	}
 

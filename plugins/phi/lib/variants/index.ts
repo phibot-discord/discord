@@ -8,7 +8,7 @@ import type { CardVariant } from "./types.ts";
 import { variant as updateSummary } from "./update-summary.ts";
 import { variant as updateTimeline } from "./update-timeline.ts";
 
-export type { CardData, CardVariant, VariantContext } from "./types.ts";
+export type { CardVariant } from "./types.ts";
 
 const VARIANTS: CardVariant[] = [
 	b19Table,

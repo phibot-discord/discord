@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { connectKv, createKv, type RemoteKv } from "./kv.ts";
+import { connectKv, createKv, kvKeyLabel, type RemoteKv } from "./kv.ts";
 
 function fakeRemote() {
 	const data = new Map<string, string>();
@@ -212,4 +212,19 @@ test("background writes reach the remote as background", async () => {
 	await store.set("phi:notes:u", "{}");
 	assert.equal(calls.put, 2);
 	assert.equal(calls.background, 1);
+});
+
+test("a key that ends in a session token is masked in labels", () => {
+	const token = "ABCDEFGHIJKLMNOPQRSTUVWXY";
+	for (const kind of ["save", "history", "tokenUser", "banSessionToken"]) {
+		const label = kvKeyLabel(`phi:${kind}:${token}`);
+		assert.equal(label, `phi:${kind}:ABCD…`);
+		assert.equal(label.includes(token), false, label);
+	}
+});
+
+test("other keys are labelled as they are", () => {
+	for (const key of ["phi:userToken:123", "phi:notes:123", "plain"]) {
+		assert.equal(kvKeyLabel(key), key);
+	}
 });

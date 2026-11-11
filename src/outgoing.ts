@@ -65,6 +65,7 @@ export type OutgoingInit = {
 	body?: RequestInit["body"] | Buffer | Uint8Array | string;
 	signal?: AbortSignal | null;
 	dispatcher?: Dispatcher;
+	redirect?: "follow" | "manual";
 };
 
 /**
@@ -83,7 +84,7 @@ export async function outgoingFetch(
 		body: init.body as UndiciRequestInit["body"],
 		signal: init.signal ?? undefined,
 		dispatcher: init.dispatcher ?? defaultAgent,
-		redirect: "follow",
+		redirect: init.redirect ?? "follow",
 	});
 	return res as unknown as Response;
 }

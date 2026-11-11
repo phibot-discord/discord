@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { evictOldest } from "../plugins/phi/lib/lru.ts";
 import { runInBackground } from "./background.ts";
 import { cfFetch } from "./cf-fetch.ts";
 import { logger } from "./logger.ts";
@@ -106,6 +107,21 @@ export type RemoteKv = {
 	ping: () => Promise<void>;
 };
 
+const TOKEN_KEY_KINDS = new Set([
+	"save",
+	"history",
+	"tokenUser",
+	"banSessionToken",
+]);
+
+export function kvKeyLabel(key: string): string {
+	const parts = key.split(":");
+	const last = parts.pop() ?? "";
+	const kind = parts[parts.length - 1];
+	if (!kind || !TOKEN_KEY_KINDS.has(kind)) return key;
+	return `${parts.join(":")}:${last.slice(0, 4)}…`;
+}
+
 function restRemote(cfg: KvConfig): RemoteKv {
 	const accountId = cfg.accountId.trim();
 	const namespaceId = cfg.namespaceId.trim();
@@ -128,7 +144,10 @@ function restRemote(cfg: KvConfig): RemoteKv {
 			if (!res.ok) {
 				const text = await res.text().catch(() => "");
 				throw new Error(
-					`KV GET ${key} failed: ${res.status} ${text}`.slice(0, 500),
+					`KV GET ${kvKeyLabel(key)} failed: ${res.status} ${text}`.slice(
+						0,
+						500,
+					),
 				);
 			}
 			return (await res.text()) || undefined;
@@ -146,7 +165,10 @@ function restRemote(cfg: KvConfig): RemoteKv {
 			if (!res.ok) {
 				const text = await res.text().catch(() => "");
 				throw new Error(
-					`KV PUT ${key} failed: ${res.status} ${text}`.slice(0, 500),
+					`KV PUT ${kvKeyLabel(key)} failed: ${res.status} ${text}`.slice(
+						0,
+						500,
+					),
 				);
 			}
 		},
@@ -159,7 +181,10 @@ function restRemote(cfg: KvConfig): RemoteKv {
 			if (!res.ok && res.status !== 404) {
 				const text = await res.text().catch(() => "");
 				throw new Error(
-					`KV DELETE ${key} failed: ${res.status} ${text}`.slice(0, 500),
+					`KV DELETE ${kvKeyLabel(key)} failed: ${res.status} ${text}`.slice(
+						0,
+						500,
+					),
 				);
 			}
 		},
@@ -270,13 +295,6 @@ export function createKv(remote: RemoteKv): KvBundle & { label: string } {
 	const writeTail = new Map<string, Promise<unknown>>();
 	const readInflight = new Map<string, Promise<Envelope | undefined>>();
 
-	const evictOldest = (map: Map<string, unknown>, max: number) => {
-		while (map.size > max) {
-			const oldest = map.keys().next().value;
-			if (oldest === undefined) break;
-			map.delete(oldest);
-		}
-	};
 	const missFresh = (key: string) => {
 		const until = knownMissing.get(key);
 		if (until == null) return false;

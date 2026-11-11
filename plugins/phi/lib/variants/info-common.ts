@@ -1,4 +1,5 @@
 import type { PhiLocale } from "../card-i18n.ts";
+import { fCompute } from "../fcompute.ts";
 import { escapeHtml } from "../html.ts";
 import { clipEm, fitFontPx, textEm } from "../text-fit.ts";
 import type { CardData } from "./types.ts";
@@ -94,9 +95,9 @@ const COPY = {
 	},
 };
 
-export type InfoCopy = (typeof COPY)["en"];
+type InfoCopy = (typeof COPY)["en"];
 
-export function infoCopy(locale: PhiLocale): InfoCopy {
+function infoCopy(locale: PhiLocale): InfoCopy {
 	return COPY[locale] ?? COPY.en;
 }
 
@@ -118,7 +119,7 @@ export type InfoChart = {
 	grid: number[];
 };
 
-export type InfoLevel = {
+type InfoLevel = {
 	key: (typeof LEVELS)[number];
 	rating: string;
 	unlocked: number;
@@ -176,7 +177,7 @@ export function richPlain(html: string): string {
 		.replace(/\r/g, "");
 }
 
-export function lineCount(text: string, widthPx: number, px: number): number {
+function lineCount(text: string, widthPx: number, px: number): number {
 	let lines = 0;
 	for (const para of text.split("\n")) {
 		const em = textEm(para.trim());
@@ -488,6 +489,6 @@ export function infoView(
 			},
 		],
 		tip: tips,
-		generated: `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, "0")}/${String(now.getDate()).padStart(2, "0")}`,
+		generated: fCompute.formatDate(now, "YYYY/MM/DD"),
 	};
 }
