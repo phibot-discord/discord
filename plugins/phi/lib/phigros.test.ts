@@ -661,7 +661,19 @@ test("a progress member of an unknown version is read with the known layout and 
 	assert.deepEqual({ ...user.gameProgress }, PROGRESS);
 	const lines = warnings();
 	assert.equal(lines.length, 1);
-	assert.match(lines[0]!, /save gameProgress version 7 is not 3/);
+	assert.match(lines[0]!, /save gameProgress version 7 is newer than 6/);
+	for (const version of [6, 3]) {
+		await serveSave({
+			gameProgress: sealed(progressBytes(PROGRESS), version),
+		});
+		const same = userWithSave();
+		await same.buildRecord();
+		assert.deepEqual({ ...same.gameProgress }, PROGRESS);
+	}
+	assert.equal(
+		warnings().filter((line) => /save gameProgress version/.test(line)).length,
+		1,
+	);
 });
 
 test("a user member of an unknown version is read with the known layout and logged", async (t) => {
@@ -672,7 +684,7 @@ test("a user member of an unknown version is read with the known layout and logg
 	assert.deepEqual({ ...user.gameuser }, { name: "user", version: 1, ...USER });
 	const lines = warnings();
 	assert.equal(lines.length, 1);
-	assert.match(lines[0]!, /save user version 7 is not 1/);
+	assert.match(lines[0]!, /save user version 7 is newer than 1/);
 });
 
 test("a settings member of an unknown version is read with the known layout and logged", async (t) => {
@@ -683,7 +695,7 @@ test("a settings member of an unknown version is read with the known layout and 
 	assert.deepEqual({ ...user.gamesettings }, SETTINGS);
 	const lines = warnings();
 	assert.equal(lines.length, 1);
-	assert.match(lines[0]!, /save settings version 7 is not 1/);
+	assert.match(lines[0]!, /save settings version 7 is newer than 1/);
 });
 
 function cloud(me: () => Response, saves: () => Response = me) {

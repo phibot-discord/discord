@@ -324,7 +324,7 @@ class GameSettings {
 	}
 }
 
-const BLOCK_VERSIONS = { gameProgress: 3, user: 1, settings: 1 };
+const BLOCK_VERSIONS = { gameProgress: 6, user: 1, settings: 1 };
 
 type SaveMember = { ver: number | undefined; body: Buffer };
 
@@ -358,9 +358,10 @@ function readTolerant<T>(
 	member: SaveMember,
 	read: (plain: Buffer) => T,
 ): T | undefined {
-	if (member.ver !== BLOCK_VERSIONS[block])
+	const known = BLOCK_VERSIONS[block];
+	if (member.ver !== undefined && member.ver > known)
 		logger.warn(
-			`save ${block} version ${member.ver} is not ${BLOCK_VERSIONS[block]}, reading the known fields`,
+			`save ${block} version ${member.ver} is newer than ${known}, reading the known fields`,
 		);
 	try {
 		return read(openBlock(member.body));
