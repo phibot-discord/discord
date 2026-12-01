@@ -67,7 +67,6 @@ test("update card packs date groups into rows of five tiles", async () => {
 		{ locale: "en" },
 	);
 	assert.equal(card.show, 10);
-	assert.equal(card.update_ans, "Updated 10 scores");
 	// Newest save first: 7 songs → 5 + 2, then the 2- and 1-song saves fill the second row
 	assert.deepEqual(
 		card.box_line.map((line) => line.map((box) => box.song.length)),
@@ -137,7 +136,6 @@ test("update card with no history shows the empty state and RKS delta from snaps
 	);
 	assert.equal(card.show, 0);
 	assert.deepEqual(card.box_line, []);
-	assert.equal(card.update_ans, "未收集到新成绩");
 	assert.equal(card.added_rks_notes[0], "+0.0234");
 	assert.equal(card.rks_history.length, 1, "snapshots draw the RKS line");
 	assert.equal(card.ChallengeMode, 3);

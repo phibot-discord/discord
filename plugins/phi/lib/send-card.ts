@@ -391,7 +391,7 @@ async function paintFreshCard(
 async function buildCardData(prep: Prep): Promise<Built | string> {
 	const { ctx, rt, save, kind, notes, locale, style } = prep;
 	const catalog = phiCatalog(ctx);
-	if (kind === "b30" || kind === "x30" || kind === "fc30") {
+	if (kind === "b30" || kind === "x30" || kind === "fc30" || kind === "ct30") {
 		const data = await b19Card(rt, save, ctx.db, ctx.userId, catalog, {
 			nnum: prep.nnum,
 			mode: kind,

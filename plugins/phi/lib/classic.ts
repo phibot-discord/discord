@@ -81,6 +81,16 @@ function nameStyle(name: string, rks: string, sd: string): string {
 	return `font-size:${px.toFixed(1)}px;padding-left:${shift}px`;
 }
 
+const DATA_BOX = { px: 16, inset: 15 + 15 + 20 + 8 };
+
+function dataLine(data: unknown): string {
+	const line = String(data ?? "").trim();
+	const room =
+		(knobNum("--b30-avatar-max-width", 160) * 25) / 22 - DATA_BOX.inset;
+	if (textEm(line) * DATA_BOX.px <= room) return line;
+	return line.replace(/\s*\d+KiB$/, "") || line;
+}
+
 function titleFitter() {
 	const maxPx = knobNum("--b30-songname-font-size", 15);
 	const minPx = knobNum("--b30-songname-min-font-size", 8);
@@ -234,7 +244,7 @@ function prepareB19(data: CardData, ctx: VariantContext): CardData {
 	const analysis = data.b30Analysis as Row | undefined;
 	return {
 		...data,
-		gameuser: { ...user, PlayerId: name },
+		gameuser: { ...user, PlayerId: name, data: dataLine(user.data) },
 		nameStyle: nameStyle(
 			name,
 			`${artImports.$escape((user.rks as number).toFixed(4))}${sd ? " " : ""}`,

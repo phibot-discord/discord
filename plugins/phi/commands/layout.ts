@@ -13,6 +13,7 @@ const KIND_NAMES: Record<keyof typeof CARD_STYLES, string> = {
 	b30: "B30",
 	x30: "x30",
 	fc30: "fc30",
+	ct30: "ct30",
 	hisb30: "History (hisb30 / update)",
 	info: "Info",
 };

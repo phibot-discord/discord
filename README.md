@@ -2,7 +2,7 @@
 
 ![Coding with Cursor](https://cwab.nuclearrockstone.xyz/api/badge?name=Cursor&line1=Built+together+with&theme=dark)
 
-Renders b30/hisb30/Player Info/x30/fc30 in your discord app
+Renders b30/hisb30/Player Info/x30/fc30/ct30 in your discord app
 Uses [Takumi](https://takumi.kane.tw/) as renderer!
 
 Cloud saving feature from [PhigrosLibrary](github.com/7aGiven/PhigrosLibrary)

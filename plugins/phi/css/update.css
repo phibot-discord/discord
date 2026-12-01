@@ -54,7 +54,6 @@
 	height: var(--update-plot-height) !important;
 	margin-top: var(--update-plot-headroom) !important;
 	width: 100% !important;
-	filter: none !important;
 	transform: none !important;
 	box-sizing: border-box !important;
 	border-style: solid !important;
@@ -100,7 +99,6 @@
 	flex: 0 0 auto !important;
 	overflow: visible !important;
 	margin: 0 var(--update-tile-gap) !important;
-	filter: none !important;
 	clip-path: none !important;
 	position: relative !important;
 	display: flex !important;
@@ -171,7 +169,6 @@
 	margin: 0 var(--update-tile-gap) !important;
 	overflow: hidden !important;
 	border-radius: 5px !important;
-	filter: none !important;
 	background: rgba(0, 0, 0, 0.45) !important;
 }
 .imgbox {
@@ -240,7 +237,6 @@
 	justify-content: center !important;
 }
 .songsname p {
-	filter: none !important;
 	white-space: nowrap !important;
 	overflow: hidden !important;
 	text-shadow: none !important;
@@ -248,7 +244,6 @@
 	text-align: center !important;
 	color: #fff !important;
 }
-.songsinfo,
 .songsinfo_ed,
 .songsinfo_un {
 	height: 32px !important;
@@ -263,9 +258,6 @@
 	align-items: center !important;
 	padding: 2px 4px !important;
 	box-sizing: border-box !important;
-}
-.songsinfo {
-	background: rgba(0, 0, 0, 0.78) !important;
 }
 .songsinfo_ed {
 	background: rgba(255, 217, 0, 0.78) !important;
@@ -322,12 +314,6 @@
 	overflow: visible !important;
 	flex: none !important;
 	margin-left: 6px !important;
-}
-.record_box .acc_1 p {
-	font-size: 11px !important;
-}
-.record_box .acc_2 p {
-	font-size: 8px !important;
 }
 .record_box .rks p {
 	font-size: 9px !important;

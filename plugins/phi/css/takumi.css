@@ -109,32 +109,6 @@ body {
 .stats-lab {
 	color: rgba(255, 255, 255, 0.9) !important;
 }
-.sheet {
-	display: flex !important;
-	flex-direction: column !important;
-	width: 100% !important;
-	height: 96px !important;
-	justify-content: space-evenly !important;
-}
-.sheet .row {
-	display: flex !important;
-	flex-direction: row !important;
-	position: static !important;
-	left: 0 !important;
-	height: auto !important;
-	width: 100% !important;
-	align-items: center !important;
-}
-.sheet .poz {
-	position: static !important;
-	width: 58px !important;
-	height: auto !important;
-	left: auto !important;
-	flex: none !important;
-	display: flex !important;
-	justify-content: center !important;
-	align-items: center !important;
-}
 .flow_line_box_l,
 .flow_line_box_r {
 	display: flex !important;
@@ -147,13 +121,6 @@ body {
 	height: 15px !important;
 	flex: none !important;
 	clip-path: polygon(100% 0%, 88% 100%, 0% 100%, 12% 0%) !important;
-}
-.info-AT,
-.info-IN,
-.info-HD,
-.info-EZ {
-	filter: none !important;
-	backdrop-filter: none !important;
 }
 .info-AT {
 	background-color: rgba(90, 0, 0, 0.82) !important;
@@ -411,7 +378,6 @@ img.tag-radar-plot,
 .svg-box .line,
 .line-box .line,
 .rks_line .line {
-	filter: none !important;
 	transform: none !important;
 }
 .svg-box svg,
@@ -429,8 +395,4 @@ img.tag-radar-plot,
 .box_title {
 	position: relative !important;
 	z-index: 2 !important;
-}
-.left,
-.right {
-	transform: none !important;
 }

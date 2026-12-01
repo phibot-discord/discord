@@ -49,11 +49,6 @@ test("a colour that is not a plain colour becomes inherit", () => {
 	);
 });
 
-test("onlyText drops the tags", () => {
-	assert.equal(fCompute.convertRichText("<b>x</b>", true), "x");
-	assert.equal(fCompute.convertRichText("<color=red>y</color> z", true), "y z");
-});
-
 test("very long text is cut and still converts quickly", () => {
 	const out = fCompute.convertRichText("<color=".repeat(200_000));
 	assert.equal(typeof out, "string");

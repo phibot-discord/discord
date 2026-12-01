@@ -74,7 +74,6 @@ body {
 		"HIMALAYA", "吞弥恰俊", "NotoSansMath-Regular";
 	margin: 0;
 	transform-origin: top left;
-	position: absolute;
 }
 
 body p {
@@ -82,16 +81,11 @@ body p {
 }
 
 .background {
-	width: 100%;
-	height: 100%;
-	position: absolute;
 	display: flex;
 	overflow: hidden;
-	z-index: 0;
 	justify-content: center;
 	align-items: center;
 	flex-direction: column;
-	z-index: -1;
 }
 
 .background img {
@@ -101,57 +95,13 @@ body p {
 	position: absolute;
 	overflow: hidden;
 	transform: scale(1.2);
-	filter: blur(20px) brightness(50%);
 	z-index: -1;
 }
 
-.createdbox {
-	width: 100%;
-	display: flex;
-	flex-direction: row;
-	align-items: flex-start;
-	writing-mode: horizontal-tb;
-	justify-content: center;
-	z-index: 10;
-}
-
-.createdbox p {
-	color: white;
-	font-size: 70px;
-	font-family: "Aldrich", "PHI";
-}
-
-.phi-plugin {
-	display: flex;
-	z-index: 1;
-	justify-content: center;
-	align-items: center;
-}
-
-.ver {
-	display: flex;
-	z-index: 1;
-}
-
-.phi-plugin p {
-	font-size: 80px;
-	text-shadow: 0 0 20px #00baff;
-}
-
-.ver p {
-	font-size: 40px;
-	text-shadow: 0 0 20px #fff700;
-}
-
 .tips {
-	position: absolute;
 	bottom: 0px;
 	left: 5px;
 	writing-mode: horizontal-tb;
-}
-
-.tips p {
-	font-size: 14px;
 }
 
 .colorful p {
@@ -185,11 +135,6 @@ body p {
 		white;
 }
 
-.common_ill {
-	clip-path: polygon(100% 0, 81.844% 100%, 0 100%, 18.156% 0);
-	overflow: hidden;
-}
-
 .Challenge {
 	display: flex;
 	align-items: center;
@@ -208,92 +153,12 @@ body p {
 	margin-bottom: -65%;
 }
 
-.ill-clip {
-	clip-path: polygon(100% 0, 81.844% 100%, 0 100%, 18.156% 0);
-}
-
-.AT-BKG {
-	background-color: var(--AT);
-}
-
-.IN-BKG {
-	background-color: var(--IN);
-}
-
-.HD-BKG {
-	background-color: var(--HD);
-}
-
-.EZ-BKG {
-	background-color: var(--EZ);
-}
-
-.TAP-BKG {
-	background-color: var(--tap);
-}
-
-.DRAG-BKG {
-	background-color: var(--drag);
-}
-
-.HOLD-BKG {
-	background-color: var(--hold);
-}
-
-.FLICK-BKG {
-	background-color: var(--flick);
-}
-
 .clip-box {
 	height: var(--height);
-	clip-path: polygon(
-		100% 0,
-		calc(100% - calc(var(--height) * var(--clipSlope))) 100%,
-		0 100%,
-		calc(var(--height) * var(--clipSlope)) 0
-	);
-	overflow: hidden;
-}
-
-.clip-box-right {
-	height: var(--height);
-	clip-path: polygon(
-		100% 0,
-		calc(100% - calc(var(--height) * var(--clipSlope))) 100%,
-		0 100%,
-		0 0
-	);
 	overflow: hidden;
 }
 
 .clip-box-left {
 	height: var(--height);
-	clip-path: polygon(
-		100% 0,
-		100% 100%,
-		0 100%,
-		calc(var(--height) * var(--clipSlope)) 0
-	);
 	overflow: hidden;
-}
-
-.skew {
-	font-size: calc(var(--fontSize) * 1px);
-	transform: skew(calc(var(--clipSlope) * -50deg));
-}
-
-.weight-font {
-	font-weight: 1000;
-}
-
-.phigros-title-font {
-	font-family: "Aldrich", "PHI";
-	text-shadow: 0 0 20px #00baff;
-	color: white;
-}
-
-.leftSlopeAbsolute {
-	position: absolute;
-	top: var(--top);
-	left: calc(var(--top) * var(--clipSlope) * -1 + var(--left-margin));
 }

@@ -154,7 +154,7 @@ export async function b19Card(
 	extra: {
 		nnum?: number;
 		spInfo?: string[];
-		mode?: "b30" | "x30" | "fc30" | "p30";
+		mode?: "b30" | "x30" | "fc30" | "ct30" | "p30";
 		accMin?: number;
 		locale?: PhiLocale | string;
 		showTagAnalysis?: boolean;
@@ -177,17 +177,18 @@ export async function b19Card(
 	const nnum = extra.nnum ?? 33;
 	let save_b19: { phi?: unknown[]; b19_list?: unknown[]; pushRks: number };
 	let avgJob: Promise<unknown> | undefined;
-	const spInfo = [...(extra.spInfo || [])];
+	const chips = [...(extra.spInfo || [])];
+	let modeLabel = "";
 	if (extra.accMin != null) {
 		save_b19 = await save.getBestWithLimit(nnum, [
 			{ type: "acc", value: [extra.accMin, 100] },
 		]);
-		spInfo.push(fill(t.accLimited, { n: extra.accMin }));
+		chips.push(fill(t.accLimited, { n: extra.accMin }));
 	} else if (extra.mode === "p30") {
 		save_b19 = await save.getBestWithLimit(nnum, [
 			{ type: "acc", value: [100, 100] },
 		]);
-		spInfo.push(t.apMode);
+		chips.push(t.apMode);
 	} else if (extra.mode === "fc30") {
 		save_b19 = await save.getBestWithLimit(
 			nnum,
@@ -200,7 +201,7 @@ export async function b19Card(
 			],
 			false,
 		);
-		spInfo.push(t.fcMode);
+		modeLabel = t.fcMode;
 	} else if (extra.mode === "x30") {
 		save_b19 = await save.getBestWithLimit(
 			nnum,
@@ -217,7 +218,12 @@ export async function b19Card(
 			],
 			false,
 		);
-		spInfo.push(t.x30Mode);
+		modeLabel = t.x30Mode;
+	} else if (extra.mode === "ct30") {
+		const ct = save.getCrossTier(nnum);
+		save_b19 = ct;
+		modeLabel = t.ctMode;
+		if (ct.total > 0) chips.push(fill(t.ctCount, { n: ct.total }));
 	} else {
 		const b19 = await save.getB19(undefined, nnum, { avgType: "none" });
 		save_b19 = b19;
@@ -246,22 +252,25 @@ export async function b19Card(
 	]);
 	// P1–P3 + B1–B27 of the displayed list: the histogram and the header ± SD share them
 	const slots = getB30AnalysisRecords(save_b19);
+	const crossList = extra.mode === "ct30";
 	const [b30Analysis, avgResult] = await Promise.all([
-		b30AnalysisFor(
-			slots,
-			Array.isArray(save_b19.phi),
-			notes,
-			nnum,
-			locale,
-			save,
-			async () =>
-				!save.session || save.session.startsWith("manual:")
-					? undefined
-					: (await loadSaveHistory(rt, db, save.session)).scoreHistory,
-			(id, level) =>
-				Number(rt.getInfo.ori_info[id]?.chart?.[level]?.difficulty) ||
-				undefined,
-		),
+		crossList
+			? null
+			: b30AnalysisFor(
+					slots,
+					Array.isArray(save_b19.phi),
+					notes,
+					nnum,
+					locale,
+					save,
+					async () =>
+						!save.session || save.session.startsWith("manual:")
+							? undefined
+							: (await loadSaveHistory(rt, db, save.session)).scoreHistory,
+					(id, level) =>
+						Number(rt.getInfo.ori_info[id]?.chart?.[level]?.difficulty) ||
+						undefined,
+				),
 		avgJob,
 	]);
 	localizeSuggestFields(
@@ -289,28 +298,24 @@ export async function b19Card(
 		...challengeOf(save),
 		rks: shownRks,
 		data: moneyText(save.gameProgress?.money),
-		selfIntro: rt.fCompute.convertRichText(save.gameuser.selfIntro),
-		backgroundUrl: await rt.fCompute.getBackground(save.gameuser.background),
 		PlayerId: rt.fCompute.convertRichText(save.saveInfo.PlayerId),
 	};
 	return {
 		phi: save_b19.phi,
 		b19_list: save_b19.b19_list,
-		PlayerId: gameuser.PlayerId,
-		Rks: shownRks.toFixed(4),
 		Date: rt.fCompute.formatDate(save.saveInfo.summary.updatedAt),
-		ChallengeMode: gameuser.ChallengeMode,
-		ChallengeModeRank: gameuser.ChallengeModeRank,
 		background,
 		theme: notes.theme || "default",
 		gameuser,
-		nnum,
 		stats,
-		spInfo,
+		spInfo: modeLabel ? [modeLabel, ...chips] : chips,
+		chips,
 		locale,
-		rksStddev: slotsStddev(slots, {
-			excludePhi: notes.stddevExcludeP3 === true,
-		}),
+		rksStddev: crossList
+			? 0
+			: slotsStddev(slots, {
+					excludePhi: notes.stddevExcludeP3 === true,
+				}),
 		b30Analysis,
 		renderPartial: missing.length > 0,
 		missing,

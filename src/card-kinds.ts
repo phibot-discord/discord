@@ -2,6 +2,7 @@ export const CARD_KINDS = [
 	"b30",
 	"x30",
 	"fc30",
+	"ct30",
 	"hisb30",
 	"info",
 	"song",

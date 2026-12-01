@@ -45,9 +45,6 @@ export const fCompute = {
 	objectKeys<T extends Record<PropertyKey, unknown>>(record: T): (keyof T)[] {
 		return Object.keys(record) as (keyof T)[];
 	},
-	randArray<T>(arr: T[]): T[] {
-		return [...arr].sort(() => Math.random() - 0.5);
-	},
 	range(value: number, span: number[]) {
 		const a = span[0] ?? 0;
 		const b = span[span.length - 1] ?? a;
@@ -98,7 +95,7 @@ export const fCompute = {
 		b27 = b27.sort((a, b) => b.rks - a.rks).slice(0, 27);
 		return { phi, b27 };
 	},
-	convertRichText(richText?: string, onlyText = false) {
+	convertRichText(richText?: string) {
 		if (!richText) return richText;
 		let out = richText
 			.slice(0, 2000)
@@ -123,7 +120,7 @@ export const fCompute = {
 		) => {
 			if (count >= max) return whole;
 			count++;
-			return onlyText ? inner : `${open}${inner}${close}`;
+			return `${open}${inner}${close}`;
 		};
 		while (count < max && count !== last) {
 			last = count;

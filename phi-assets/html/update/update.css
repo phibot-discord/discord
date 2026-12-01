@@ -31,7 +31,6 @@ body p {
 	margin-top: 5%;
 	height: 150px;
 	display: flex;
-	z-index: 1;
 	flex-direction: row;
 	margin-bottom: 5%;
 	justify-content: space-around;
@@ -59,8 +58,7 @@ body p {
 	justify-content: flex-start;
 }
 
-.title .r .Challenge-r,
-.title .r .Challenge-r_1 {
+.title .r .Challenge-r {
 	width: 14%;
 	display: flex;
 	align-items: center;
@@ -70,8 +68,7 @@ body p {
 	margin-left: 0%;
 }
 
-.title .r .Challenge-r img,
-.title .r .Challenge-r_1 img {
+.title .r .Challenge-r img {
 	width: 100%;
 	height: auto;
 	margin-right: 0;
@@ -80,8 +77,7 @@ body p {
 	margin-bottom: -65%;
 }
 
-.title .r .Challenge-r p,
-.title .r .Challenge-r_1 p {
+.title .r .Challenge-r p {
 	margin: 0;
 }
 
@@ -108,51 +104,13 @@ body p {
 .line {
 	width: 100%;
 	height: 86%;
-	filter: drop-shadow(0px 0px 2px white);
 }
 
 .line svg {
-	width: 100%;
-	height: 100%;
 	color: white;
 	stroke: currentColor;
 	stroke-width: 2.5px;
 	overflow: visible;
-	transform: scaleY(-1);
-}
-
-circle {
-	stroke: currentColor;
-	stroke-width: 0px;
-	fill: #ffffff;
-}
-
-.vis_dot_box {
-	width: 0;
-	height: 0;
-	bottom: 70%;
-	left: 20%;
-	display: flex;
-	position: absolute;
-	align-items: center;
-	justify-content: center;
-}
-
-.vis_dot {
-	overflow: hidden;
-	background-color: white;
-	border-radius: 5px;
-	width: 10;
-	height: 10;
-	position: absolute;
-}
-
-.line line {
-	marker-start: url(#dot);
-}
-
-.line line:last-child {
-	marker-end: url(#dot);
 }
 
 .svg-box {
@@ -228,11 +186,8 @@ circle {
 	flex-direction: row;
 	align-items: center;
 	margin-top: 0;
-	position: relative;
 	margin-left: 10px;
 	margin-right: 10px;
-	position: relative;
-	filter: drop-shadow(0px 2px 2px #ff82e4);
 }
 
 .box_title-right-down,
@@ -293,7 +248,6 @@ circle {
 	width: 135px;
 	height: auto;
 	display: flex;
-	filter: drop-shadow(0px 0px 5px black);
 	flex-direction: column;
 	align-items: flex-start;
 	position: relative;
@@ -332,8 +286,7 @@ circle {
 	z-index: 2;
 }
 
-.coinbox,
-.coinbox_un {
+.coinbox {
 	height: 0;
 	width: 100%;
 	position: absolute;
@@ -342,23 +295,16 @@ circle {
 	justify-content: flex-end;
 }
 
-.coinbox p,
-.coinbox_un p {
+.coinbox p {
 	font-size: small;
-	filter: drop-shadow(0px 0px 5px #000000aa);
 }
 
 .coinbox p {
 	color: #ffef00;
 }
 
-.coinbox_un p {
-	color: #ffffff;
-}
-
 .namebox {
 	background: linear-gradient(#000000aa 50%, #ffffff00);
-	backdrop-filter: blur(10px);
 }
 
 .namebox_ed {
@@ -391,7 +337,6 @@ circle {
 
 .songsname p {
 	font-size: 23.5px;
-	filter: drop-shadow(0px 0px 5px #000000aa);
 	text-align: center;
 }
 
@@ -402,16 +347,10 @@ circle {
 	z-index: 1;
 	justify-content: center;
 	align-items: center;
-	filter: drop-shadow(0px 04px 5px black);
 }
 
 .new-box img {
 	height: 120%;
-}
-
-.songsinfo {
-	background: linear-gradient(#00000000, #000000aa 25%);
-	backdrop-filter: blur(10px);
 }
 
 .songsinfo_ed {
@@ -422,7 +361,6 @@ circle {
 	background: linear-gradient(#ffffff00, #ff0000c0 75%);
 }
 
-.songsinfo,
 .songsinfo_ed,
 .songsinfo_un {
 	width: 100%;
@@ -434,12 +372,10 @@ circle {
 	position: relative;
 }
 
-.songsinfo p,
 .songsinfo_ed p,
 .songsinfo_un p {
 	font-size: xx-small;
 	line-height: 75%;
-	filter: drop-shadow(0px 0px 5px #000000aa);
 }
 
 .rank {
@@ -475,14 +411,6 @@ circle {
 	bottom: 1px;
 	flex-direction: row;
 	align-items: flex-end;
-}
-
-.acc_1 p {
-	font-size: 15px;
-}
-
-.acc_2 p {
-	font-size: 10px;
 }
 
 .rks {
@@ -549,12 +477,6 @@ circle {
 	border-bottom-right-radius: 4px;
 }
 
-.Nosignal .border_corner,
-.Nosignal .line,
-.Nosignal .sqrt {
-	filter: drop-shadow(0 0 5px #fff);
-}
-
 .Nosignal .timeout,
 .Nosignal .client {
 	width: 90%;
@@ -614,44 +536,4 @@ circle {
 		rgb(255 255 255 / 0%) 0,
 		rgb(255 255 255 / 0%) 10px
 	);
-	filter: drop-shadow(0px 0px 3px #ffffff);
-}
-
-.createdbox {
-	width: 100%;
-	display: flex;
-	flex-direction: row;
-	align-items: flex-start;
-	margin-top: 5%;
-	margin-bottom: 5.5%;
-	writing-mode: horizontal-tb;
-	justify-content: center;
-}
-
-.createdbox p {
-	color: white;
-	font-size: 70px;
-	font-family: "Aldrich", "PHI";
-}
-
-.phi-brand {
-	display: flex;
-	z-index: 1;
-	justify-content: center;
-	align-items: center;
-}
-
-.ver {
-	display: flex;
-	z-index: 1;
-}
-
-.phi-brand p {
-	font-size: xx-large;
-	text-shadow: 0 0 20px rgb(0 186 255);
-}
-
-.ver p {
-	font-size: large;
-	text-shadow: 0 0 20px #fff700;
 }

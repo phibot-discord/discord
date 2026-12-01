@@ -1,6 +1,5 @@
 import { join } from "node:path";
 import type { Kv } from "../../../src/sdk/index.ts";
-import { cardCopy, fill, resolvePhiLocale } from "./card-i18n.ts";
 import { type Catalog, chosenIll } from "./catalog.ts";
 import type { LineSeg } from "./charts.ts";
 import { kvKey } from "./const.ts";
@@ -525,9 +524,8 @@ export async function buildUpdateCard(
 	history: Awaited<ReturnType<typeof loadSaveHistory>>,
 	notes: UserNotes,
 	snaps: HisSnap[],
-	extra: { locale?: string } = {},
+	_extra: { locale?: string } = {},
 ) {
-	const t = cardCopy(resolvePhiLocale(extra.locale, notes.locale));
 	const { groups, show } = updateGroups(rt, history);
 	const box_line = packUpdateRows(groups);
 
@@ -566,11 +564,9 @@ export async function buildUpdateCard(
 		background: chosenIll(catalog, notes.cardBackground, "blur"),
 		box_line,
 		show,
-		tips: "",
 		task_data: task_data.length ? task_data : null,
 		task_time: notes.task_time ? formatHistoryDate(rt, notes.task_time) : "",
 		added_rks_notes: added,
-		update_ans: show ? fill(t.updatedScores, { n: show }) : t.noNewScores,
 		theme: notes.theme || "default",
 		rks_date: line.rks_date,
 		rks_history: line.rks_history,

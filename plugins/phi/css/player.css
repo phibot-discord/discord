@@ -109,9 +109,9 @@
 	width: calc(var(--b30-avatar-max-width) * 25 / 22) !important;
 	min-width: calc(var(--b30-avatar-max-width) * 25 / 22) !important;
 	box-sizing: border-box !important;
-	padding-left: 12px !important;
-	padding-right: 18px !important;
-	justify-content: flex-start !important;
+	padding-left: 15px !important;
+	padding-right: 15px !important;
+	justify-content: center !important;
 	clip-path: polygon(
 		100% 0,
 		var(--b30-bar-clip-out) 100%,

@@ -322,6 +322,26 @@ test("a long player name shrinks and moves right of the RKS box; a short one is 
 	);
 });
 
+function dataLineOf(data: string) {
+	const html = compile(
+		"b19/b19",
+		b19({ gameuser: { ...b19().gameuser, data } }),
+	);
+	return /<div class="dataBox clip-box">[\s\S]*?<p>([^<]*)<\/p>/.exec(
+		html,
+	)?.[1];
+}
+
+test("a data line that overflows the data box loses its KiB part", () => {
+	assert.equal(dataLineOf("4GiB 37MiB 512KiB"), "4GiB 37MiB");
+	assert.equal(dataLineOf("1TiB 4GiB 37MiB 512KiB"), "1TiB 4GiB 37MiB");
+	assert.equal(dataLineOf("37MiB 512KiB"), "37MiB 512KiB");
+	assert.equal(dataLineOf("4GiB 512KiB"), "4GiB 512KiB");
+	assert.equal(dataLineOf("4GiB 37MiB"), "4GiB 37MiB");
+	assert.equal(dataLineOf("512KiB"), "512KiB");
+	assert.equal(dataLineOf("1MiB"), "1MiB");
+});
+
 test("the player's rich text loses filter styles before it is drawn", () => {
 	const name = '<span style="color:red;filter:blur(2px)">A</span>&ensp;B<br>C';
 	const card = compile(
@@ -513,4 +533,29 @@ test("line segments the old markup could not express are left out of the path", 
 		updateCard({ rks_history: [[0, 0, 1e-7, 50]] }),
 	);
 	assert.match(none, /<line x1="0%" y1="0%" x2="1e-7%" y2="50%">/);
+});
+
+test("ct30 puts the gap in the rank badge, draws no overflow divider and notes an empty list", () => {
+	const rows = Array.from({ length: 32 }, (_, i) =>
+		song({ num: i + 1, cross: "+0.19" }),
+	);
+	const html = compile("b19/b19", b19({ cardKind: "ct30", b19_list: rows }));
+	assert.equal((html.match(/<p>\+0\.19<\/p>/g) ?? []).length, 32);
+	assert.ok(!html.includes("OVER FLOW"));
+	assert.equal((html.match(/class="song b_song"/g) ?? []).length, 32);
+	assert.ok(!html.includes("cross-empty"));
+	const empty = compile("b19/b19", b19({ cardKind: "ct30", b19_list: [] }));
+	assert.ok(
+		empty.includes(
+			`<div class="cross-empty"><p>${cardCopy("en").ctEmpty}</p></div>`,
+		),
+	);
+	const plain = Array.from({ length: 32 }, (_, i) => song({ num: i + 1 }));
+	const b30 = compile("b19/b19", b19({ b19_list: plain }));
+	assert.ok(b30.includes("OVER FLOW"));
+	assert.equal((b30.match(/class="song b_song"/g) ?? []).length, 30);
+	assert.equal((b30.match(/<p>15\.5000<\/p>/g) ?? []).length, 32);
+	assert.ok(!b30.includes("cross-empty"));
+	const x30 = compile("b19/b19", b19({ cardKind: "x30", b19_list: [] }));
+	assert.ok(!x30.includes("cross-empty"));
 });

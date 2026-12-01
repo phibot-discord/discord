@@ -1,9 +1,6 @@
 .song,
 .ill-box,
-.b19,
-.b19 .L,
-.b19 .M,
-.b19 .R {
+.b19 {
 	overflow: visible !important;
 }
 .song {
@@ -30,12 +27,6 @@
 		0 100%,
 		var(--b30-avg-line-clip-in) 0
 	) !important;
-}
-.accHigher path {
-	fill: #1a1408 !important;
-}
-.accLower path {
-	fill: #ffe566 !important;
 }
 .accRank {
 	--bkgColor: rgba(8, 12, 19, 0.86);
@@ -115,7 +106,7 @@
 }
 .ill-box {
 	position: relative !important;
-	z-index: 1 !important;
+	z-index: auto !important;
 }
 
 .num,
@@ -126,7 +117,7 @@
 	width: var(--b30-num-width) !important;
 	height: var(--b30-num-height) !important;
 	margin: 0 !important;
-	z-index: 4 !important;
+	z-index: 6 !important;
 	display: flex !important;
 	align-items: center !important;
 	justify-content: center !important;
@@ -159,6 +150,7 @@
 		0 100%,
 		var(--b30-ill-clip-in) 0
 	) !important;
+	position: relative !important;
 	z-index: 1 !important;
 }
 
@@ -344,4 +336,19 @@
 }
 .songinfo .line {
 	display: none !important;
+}
+
+.cross-empty {
+	flex: 1 1 100%;
+	margin: 6px 35px 24px;
+	padding: 20px 28px;
+	background-color: rgba(0, 0, 0, 0.55);
+	border-left: 6px solid #ffffff;
+	box-sizing: border-box;
+}
+.cross-empty p {
+	margin: 0;
+	font-size: 22px;
+	line-height: 1.4;
+	color: #ffffff;
 }
