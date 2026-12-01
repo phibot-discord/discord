@@ -8,8 +8,10 @@ import {
 	writeCachedPng,
 } from "../../../src/cache.ts";
 import {
+	CARD_DISPLAY,
 	cardCacheInput,
 	cardCacheParts,
+	cardEncodingPart,
 	cardSlot,
 	getCardEpoch,
 	RENDER_VERSION,
@@ -26,12 +28,13 @@ import { prefetchIlls } from "../../../src/ill.ts";
 import type { KvStore } from "../../../src/kv.ts";
 import { logger } from "../../../src/logger.ts";
 import { r2ErrorSince, r2WriteReady } from "../../../src/r2.ts";
-import {
-	type PaintQuality,
-	parsePaintQuality,
-} from "../../../src/render/paint-budget.ts";
 import { withTimeout } from "../../../src/render-lock.ts";
-import type { Context, RenderedImage } from "../../../src/sdk/index.ts";
+import {
+	type Context,
+	formatExt,
+	type RenderEncoding,
+	type RenderedImage,
+} from "../../../src/sdk/index.ts";
 import { loadedLevelsRevision } from "../../../src/song-info.ts";
 import { type PhiLocale, resolvePhiLocale } from "./card-i18n.ts";
 import {
@@ -57,6 +60,11 @@ import type { Save } from "./save.ts";
 import { getToken, saveIdentity } from "./saves.ts";
 import { buildSongCard } from "./song-card.ts";
 import { needSave, phiCatalog } from "./util.ts";
+
+export const POSTED_IMAGE = {
+	format: "jpeg",
+	quality: 95,
+} as const satisfies RenderEncoding;
 
 /** Same budgets as the WebUI card route (src/server/cards.ts) */
 const DATA_TIMEOUT_MS = 75_000;
@@ -108,7 +116,6 @@ type Prep = {
 	notes: UserNotes;
 	locale: PhiLocale;
 	nnum: number;
-	paintQuality: PaintQuality;
 	tagOn: boolean;
 	statsOn: boolean;
 	sdExcludeP3: boolean;
@@ -118,6 +125,7 @@ type Prep = {
 	key: string;
 	heightId: string;
 	slot: CardSlot;
+	display: { key: string; slot: CardSlot };
 	started: number;
 };
 
@@ -190,7 +198,6 @@ export async function sendCard(
 		opts.style ?? (isStyledKind(kind) ? notes.cardStyle?.[kind] : undefined),
 	);
 	const nnum = clampCount(String(opts.count ?? 33));
-	const paintQuality = parsePaintQuality(notes.cardQuality);
 	const tagOn = notes.showTagAnalysis !== false;
 	const statsOn = notes.showRecordStats !== false;
 	const sdExcludeP3 = kind === "b30" && notes.stddevExcludeP3 === true;
@@ -211,7 +218,6 @@ export async function sendCard(
 		userId: ctx.userId,
 		saveRevision: saveIdentity(got.save.saveInfo),
 		locale,
-		paintQuality,
 		epoch: await getCardEpoch(store, ctx.userId),
 		count: nnum,
 		notes,
@@ -235,7 +241,6 @@ export async function sendCard(
 		notes,
 		locale,
 		nnum,
-		paintQuality,
 		tagOn,
 		statsOn,
 		sdExcludeP3,
@@ -245,10 +250,18 @@ export async function sendCard(
 		key: cacheKey(
 			cardCacheKind(kind),
 			ctx.userId,
-			cardEtag(cardCacheParts(input, "jpeg")),
+			cardEtag(cardCacheParts(input, cardEncodingPart(POSTED_IMAGE))),
 		),
 		heightId: cardEtag(cardCacheParts(input, "height")),
-		slot: cardSlot(input),
+		slot: cardSlot(input, POSTED_IMAGE),
+		display: {
+			key: cacheKey(
+				cardCacheKind(kind),
+				ctx.userId,
+				cardEtag(cardCacheParts(input, cardEncodingPart(CARD_DISPLAY))),
+			),
+			slot: cardSlot(input, CARD_DISPLAY),
+		},
 		started,
 	};
 	let out: Painted | string;
@@ -297,7 +310,7 @@ async function sharedCard(prep: Prep): Promise<Painted | string> {
 		logger.info(
 			`card cache hit ${prep.kind} ${RENDER_VERSION} ${hit.store} ${Math.round(performance.now() - prep.started)}ms`,
 		);
-		return { bytes: hit.bytes, ext: "jpg" };
+		return { bytes: hit.bytes, ext: formatExt(POSTED_IMAGE.format) };
 	}
 	let job = inflight.get(prep.key);
 	if (!job) {
@@ -336,7 +349,8 @@ async function paintFreshCard(
 	) =>
 		withTimeout(
 			prep.ctx.render(id, built.data, {
-				paintQuality: prep.paintQuality,
+				encoding: POSTED_IMAGE,
+				alternates: [CARD_DISPLAY],
 				...heights,
 				signal: AbortSignal.timeout(RENDER_TIMEOUT_MS),
 			}),
@@ -368,9 +382,11 @@ async function paintFreshCard(
 		r2ErrorSince(prep.started) ||
 		img.missingImages !== undefined;
 	if (!transient) {
+		const webp = img.alternates?.[0]?.bytes;
 		await writeCachedPng({ store }, prep.key, img.bytes, {
 			durable,
 			slot: prep.slot,
+			display: webp && { ...prep.display, bytes: webp },
 		});
 		if (!height && img.height > 64)
 			await writeCachedHeight(store, prep.heightId, img.height);

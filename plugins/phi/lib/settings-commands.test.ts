@@ -93,3 +93,22 @@ test("the theme command changes only the theme", async () => {
 	assert.equal(raw.cardQuality, "high");
 	assert.equal(kv.writes(), 1);
 });
+
+test("the settings command no longer offers a card quality, and a stored one is left alone", async () => {
+	const field = myset.options?.find((o) => o.name === "field");
+	assert.ok(field?.choices?.length);
+	assert.equal(
+		field.choices.some((c) => c.value === "quality"),
+		false,
+	);
+	assert.equal(/quality/i.test(myset.description), false);
+	const kv = store({ cardQuality: "high" });
+	for (const locale of ["en-US", "zh-CN", "ja"]) {
+		const { ctx, replies } = context(kv.db);
+		await myset.execute({ ...ctx, locale }, {});
+		assert.equal(replies.length, 1);
+		assert.equal(/quality|画质|画質/i.test(JSON.stringify(replies)), false);
+	}
+	assert.equal(kv.writes(), 0);
+	assert.equal(kv.stored().cardQuality, "high");
+});

@@ -11,11 +11,15 @@ import { fromHtml } from "takumi-js/helpers/html";
 import { evictOldest } from "../../plugins/phi/lib/lru.ts";
 import { logger } from "../logger.ts";
 import { renderLock } from "../render-lock.ts";
-import type {
-	FontEntry,
-	RenderedImage,
-	RenderFormat,
-	TemplateDefinition,
+import {
+	type EncodedImage,
+	type FontEntry,
+	formatExt,
+	formatMime,
+	type RenderEncoding,
+	type RenderedImage,
+	type RenderFormat,
+	type TemplateDefinition,
 } from "../sdk/index.ts";
 import {
 	collectRootVars,
@@ -122,18 +126,6 @@ function withHtmlMs(img: RenderedImage, htmlMs: number): RenderedImage {
 	return { ...img, timings: { ...img.timings, htmlMs } };
 }
 
-function mime(format: RenderFormat) {
-	return format === "jpeg"
-		? "image/jpeg"
-		: format === "webp"
-			? "image/webp"
-			: "image/png";
-}
-
-function ext(format: RenderFormat) {
-	return format === "jpeg" ? "jpg" : format;
-}
-
 function collectCssImages(css: string, missing: Set<string>): ImageAsset[] {
 	const out: ImageAsset[] = [];
 	const re = /url\("?(file:[^")]+|phi-css:[^")]+)"?\)/gi;
@@ -173,6 +165,8 @@ export type RenderHtmlOptions = {
 	height?: number;
 	format?: RenderFormat;
 	quality?: number;
+	effort?: number;
+	alternates?: RenderEncoding[];
 	baseDir?: string;
 	id?: string;
 	heightKey?: string;
@@ -414,12 +408,12 @@ export class RenderEngine {
 				});
 				const rasterMs = performance.now() - t0;
 				signal?.throwIfAborted();
-				const encoded = await encodeRaw(raw, {
-					width: paint.width,
-					height: paint.height,
-					format,
-					quality,
-				});
+				const encoded = await encodeRaw(
+					raw,
+					{ width: paint.width, height: paint.height },
+					{ format, quality, effort: opts.effort },
+					opts.alternates ?? [],
+				);
 				return {
 					encoded: { ...encoded, rasterMs },
 					height,
@@ -455,13 +449,19 @@ export class RenderEngine {
 		const ratioLabel = Number.isInteger(ratio)
 			? String(ratio)
 			: ratio.toFixed(3);
+		const { main, alternates } = encoded;
+		const sizes = [main, ...alternates]
+			.map((img) => `${img.ext} ${img.bytes.length}B`)
+			.join(" + ");
+		const exts = [main, ...alternates].map((img) => img.ext).join("+");
 		logger.ok(
-			`card ${id} ${width}x${height} @${ratioLabel}x ${paintQuality} ${encoded.ext} ${encoded.bytes.length}B in ${Math.round(ms)}ms (raster ${fmtMs(encoded.rasterMs)} ${encoded.ext} ${fmtMs(encoded.encodeMs)})`,
+			`card ${id} ${width}x${height} @${ratioLabel}x ${paintQuality} ${sizes} in ${Math.round(ms)}ms (raster ${fmtMs(encoded.rasterMs)} ${exts} ${fmtMs(encoded.encodeMs)})`,
 		);
 		return {
-			bytes: encoded.bytes,
-			mime: encoded.mime,
-			ext: encoded.ext,
+			bytes: main.bytes,
+			mime: main.mime,
+			ext: main.ext,
+			...(alternates.length ? { alternates } : {}),
 			width,
 			height,
 			timings: {
@@ -487,6 +487,8 @@ export class RenderEngine {
 			heightKey?: string;
 			height?: number;
 			paintQuality?: PaintQuality;
+			encoding?: RenderEncoding;
+			alternates?: RenderEncoding[];
 			signal?: AbortSignal;
 		} = {},
 	): Promise<RenderedImage> {
@@ -498,8 +500,10 @@ export class RenderEngine {
 		const img = await this.renderHtml(html, {
 			width: def.width,
 			height: opts.height ?? def.height,
-			format: def.format,
-			quality: def.quality,
+			format: opts.encoding?.format ?? def.format,
+			quality: opts.encoding ? opts.encoding.quality : def.quality,
+			effort: opts.encoding?.effort,
+			alternates: opts.alternates,
 			baseDir: helpers.resources,
 			id: def.id,
 			heightKey: opts.heightKey,
@@ -543,36 +547,55 @@ async function undecodableImages(
 	return out;
 }
 
+type PixmapSize = { width: number; height: number };
+
 /** The pixmap is passed as-is (no copy) */
 async function encodeRaw(
 	raw: Buffer,
-	opts: {
-		width: number;
-		height: number;
-		format: RenderFormat;
-		quality: number;
-	},
-): Promise<{ bytes: Buffer; mime: string; ext: string; encodeMs: number }> {
-	const expected = opts.width * opts.height * 4;
+	size: PixmapSize,
+	main: RenderEncoding,
+	alternates: RenderEncoding[],
+): Promise<{
+	main: EncodedImage;
+	alternates: EncodedImage[];
+	encodeMs: number;
+}> {
+	const expected = size.width * size.height * 4;
 	if (raw.byteLength !== expected) {
 		throw new Error(
-			`raw pixmap ${raw.byteLength}B != ${opts.width}x${opts.height}x4 (${expected}B)`,
+			`raw pixmap ${raw.byteLength}B != ${size.width}x${size.height}x4 (${expected}B)`,
 		);
 	}
 	const t1 = performance.now();
+	const [first, rest] = await Promise.all([
+		encodeOne(raw, size, main),
+		Promise.all(alternates.map((e) => encodeOne(raw, size, e))),
+	]);
+	return {
+		main: first,
+		alternates: rest,
+		encodeMs: performance.now() - t1,
+	};
+}
+
+async function encodeOne(
+	raw: Buffer,
+	size: PixmapSize,
+	encoding: RenderEncoding,
+): Promise<EncodedImage> {
 	const pipeline = sharp(raw, {
-		raw: { width: opts.width, height: opts.height, channels: 4 },
+		raw: { width: size.width, height: size.height, channels: 4 },
 	});
+	const quality = encoding.quality ?? 90;
 	const bytes =
-		opts.format === "jpeg"
-			? await pipeline.jpeg({ quality: opts.quality }).toBuffer()
-			: opts.format === "webp"
-				? await pipeline.webp({ quality: opts.quality }).toBuffer()
+		encoding.format === "jpeg"
+			? await pipeline.jpeg({ quality }).toBuffer()
+			: encoding.format === "webp"
+				? await pipeline.webp({ quality, effort: encoding.effort }).toBuffer()
 				: await pipeline.png({ compressionLevel: 1 }).toBuffer();
 	return {
 		bytes,
-		mime: mime(opts.format),
-		ext: ext(opts.format),
-		encodeMs: performance.now() - t1,
+		mime: formatMime(encoding.format),
+		ext: formatExt(encoding.format),
 	};
 }

@@ -5,15 +5,25 @@ import {
 	rankScopeOf,
 	type UserNotes,
 } from "../plugins/phi/lib/notes.ts";
+import type { CardSlot } from "./cache.ts";
+import type { PaintQuality } from "./render/paint-budget.ts";
+import type { RenderEncoding } from "./sdk/index.ts";
 
 export const RENDER_VERSION = "v59";
+
+export const CARD_DISPLAY = {
+	format: "webp",
+	quality: 80,
+	effort: 2,
+} as const satisfies RenderEncoding;
+
+const PAINT_QUALITY: PaintQuality = "fast";
 
 export type CardImageCacheInput = {
 	kind: string;
 	userId: string;
 	saveRevision: string;
 	locale: string;
-	quality: string;
 	epoch: string;
 	count: string;
 	theme: string;
@@ -36,7 +46,6 @@ export function cardCacheInput(args: {
 	userId: string;
 	saveRevision: string;
 	locale: string;
-	paintQuality: string;
 	epoch: string;
 	count: number;
 	notes: Pick<
@@ -63,7 +72,6 @@ export function cardCacheInput(args: {
 		userId: args.userId,
 		saveRevision: args.saveRevision,
 		locale: `locale:${args.locale}`,
-		quality: args.paintQuality,
 		epoch: args.epoch,
 		count: String(args.count),
 		theme: notes.theme,
@@ -103,17 +111,21 @@ function avgFlag(
 	return `avg:${mode}:${notes.b30AvgColor || "blue"}`;
 }
 
+export function cardEncodingPart(encoding: RenderEncoding): string {
+	return `${encoding.format}${encoding.quality ?? ""}`;
+}
+
 export function cardCacheParts(
 	input: CardImageCacheInput,
-	suffix: "jpeg" | "height",
+	suffix: string,
 ): string[] {
 	return [
 		input.kind,
 		input.userId,
 		input.saveRevision,
 		input.locale,
-		input.quality,
-		...(suffix === "jpeg" ? [input.epoch || "0"] : []),
+		PAINT_QUALITY,
+		...(suffix === "height" ? [] : [input.epoch || "0"]),
 		input.count,
 		input.theme || "default",
 		input.analysisFlag,
@@ -133,19 +145,18 @@ export function cardCacheParts(
 }
 
 /** Where R2 files the card: what makes it stale (save, epoch, renderer) apart from what a user picks */
-export function cardSlot(input: CardImageCacheInput): {
-	userId: string;
-	kind: string;
-	version: string;
-	variant: string;
-} {
+export function cardSlot(
+	input: CardImageCacheInput,
+	encoding: RenderEncoding,
+): CardSlot {
 	return {
 		userId: input.userId,
 		kind: input.kind,
 		version: [input.saveRevision, input.epoch || "0", input.renderVersion].join(
 			"|",
 		),
-		variant: cardCacheParts(input, "jpeg").join("|"),
+		variant: cardCacheParts(input, cardEncodingPart(encoding)).join("|"),
+		format: encoding.format,
 	};
 }
 

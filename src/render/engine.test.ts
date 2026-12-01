@@ -60,6 +60,62 @@ test("html cards rasterize at 2x while keeping CSS layout size", async () => {
 	}
 });
 
+test("one raster gives the WebP display and the JPEG download at the same pixel size", async () => {
+	const engine = new RenderEngine();
+	await engine.init();
+	const img = await engine.renderHtml(
+		`<!DOCTYPE html><html><body style="margin:0"><div style="width:100%;height:120px;background:#3060c0"></div></body></html>`,
+		{
+			width: 300,
+			height: 120,
+			format: "webp",
+			quality: 75,
+			effort: 2,
+			alternates: [{ format: "jpeg", quality: 95 }],
+			id: "two-encodings",
+		},
+	);
+	assert.equal(img.mime, "image/webp");
+	assert.equal(img.ext, "webp");
+	assert.equal(img.alternates?.length, 1);
+	const jpeg = img.alternates?.[0];
+	assert.equal(jpeg?.mime, "image/jpeg");
+	assert.equal(jpeg?.ext, "jpg");
+	const shown = await sharp(img.bytes).metadata();
+	const saved = await sharp(jpeg?.bytes).metadata();
+	assert.equal(shown.format, "webp");
+	assert.equal(saved.format, "jpeg");
+	assert.equal(shown.width, 600);
+	assert.equal(shown.height, 240);
+	assert.equal(saved.width, shown.width);
+	assert.equal(saved.height, shown.height);
+	const plain = await engine.renderHtml("<div></div>", {
+		width: 10,
+		height: 10,
+		format: "png",
+	});
+	assert.equal(plain.alternates, undefined);
+	const def = {
+		id: "two-encodings-tpl",
+		width: 20,
+		height: 10,
+		format: "jpeg" as const,
+		quality: 90,
+		html: () => "<div></div>",
+	};
+	const helpers = { compileArt: () => "", resources: process.cwd() };
+	const asked = await engine.renderTemplate(def, {}, helpers, {
+		encoding: { format: "webp", quality: 75, effort: 2 },
+		alternates: [{ format: "jpeg", quality: 95 }],
+	});
+	assert.equal(asked.mime, "image/webp");
+	assert.equal(asked.alternates?.[0]?.mime, "image/jpeg");
+	const own = await engine.renderTemplate(def, {}, helpers);
+	assert.equal(own.mime, "image/jpeg");
+	assert.equal(own.alternates, undefined);
+	await engine.close();
+});
+
 test("over-budget paint keeps the right and bottom edges", async () => {
 	const engine = new RenderEngine();
 	await engine.init();

@@ -10,7 +10,6 @@ import {
 	isB30AvgKind,
 	patchNotes,
 	setB30AvgKind,
-	setCardQuality,
 	setUserLocale,
 } from "./notes.ts";
 
@@ -46,22 +45,22 @@ test("getNotes keeps any stored mode; b30AvgKindOf reads unknown ones as all", a
 	assert.equal(notes.b30AvgKind, "median");
 	assert.equal(b30AvgKindOf(notes), "all");
 	// Another webui setting saved later doesn't overwrite it
-	await setCardQuality(kv.db, "u1", "high");
+	await patchNotes(kv.db, "u1", { peerWait: true });
 	const raw = JSON.parse(kv.map.get(kvKey("notes", "u1"))!);
 	assert.equal(raw.b30AvgKind, "median");
-	assert.equal(raw.cardQuality, "high");
+	assert.equal(raw.peerWait, true);
 });
 
 test("setB30AvgKind stores the choice and keeps the other options", async () => {
 	const kv = memKv();
 	kv.map.set(
 		kvKey("notes", "u2"),
-		JSON.stringify({ cardQuality: "high", allowApiUsage: false }),
+		JSON.stringify({ showRecordStats: false, allowApiUsage: false }),
 	);
 	await setB30AvgKind(kv.db, "u2", "rank");
 	const notes = await getNotes(kv.db, "u2");
 	assert.equal(notes.b30AvgKind, "rank");
-	assert.equal(notes.cardQuality, "high");
+	assert.equal(notes.showRecordStats, false);
 	assert.equal(notes.allowApiUsage, false);
 });
 

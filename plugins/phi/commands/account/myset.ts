@@ -23,7 +23,6 @@ const FIELDS = [
 	"tags",
 	"stats",
 	"stddevp3",
-	"quality",
 	"background",
 ] as const;
 
@@ -45,7 +44,7 @@ function onOff(raw: string): boolean | undefined {
 
 export default defineCommand({
 	description:
-		"Personal card settings (language, theme, peer badges, quality, background…)",
+		"Personal card settings (language, theme, peer badges, background…)",
 	options: [
 		{
 			name: "field",
@@ -150,16 +149,6 @@ export default defineCommand({
 					);
 				patch.rankBandShow = show;
 				shown = show;
-				break;
-			}
-			case "quality": {
-				const quality = pick(SETTING_VALUES.quality, value);
-				if (!quality)
-					return invalid(
-						SETTING_VALUES.quality.map((v) => `\`${v}\``).join(" / "),
-					);
-				patch.cardQuality = quality;
-				shown = quality;
 				break;
 			}
 			case "background": {

@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { POSTED_IMAGE } from "../plugins/phi/lib/send-card.ts";
 import {
 	cardDownloadFilename,
 	cardEtag,
 	cardFilenameFromCacheKey,
+	cardR2Keys,
 } from "./cache.ts";
 import {
+	CARD_DISPLAY,
 	type CardImageCacheInput,
 	cardCacheInput,
 	cardCacheParts,
+	cardEncodingPart,
 	cardSlot,
 	parseCachedHeight,
 } from "./card-image-cache.ts";
@@ -20,7 +24,6 @@ function sample(over: Partial<CardImageCacheInput> = {}): CardImageCacheInput {
 		userId: "user",
 		saveRevision: "save-a",
 		locale: "locale:zh",
-		quality: "fast",
 		epoch: "0",
 		count: "33",
 		theme: "default",
@@ -35,13 +38,13 @@ function sample(over: Partial<CardImageCacheInput> = {}): CardImageCacheInput {
 	};
 }
 
-test("same save + language + quality + bust epoch reuse the JPEG cache id", () => {
+test("same save + language + bust epoch reuse the JPEG cache id", () => {
 	const a = cardEtag(cardCacheParts(sample(), "jpeg"));
 	const b = cardEtag(cardCacheParts(sample(), "jpeg"));
 	assert.equal(a, b);
 });
 
-test("save, language, quality, or cache bypass each get a new JPEG cache id", () => {
+test("save, language, or cache bypass each get a new JPEG cache id", () => {
 	const base = cardEtag(cardCacheParts(sample(), "jpeg"));
 	assert.notEqual(
 		base,
@@ -50,10 +53,6 @@ test("save, language, quality, or cache bypass each get a new JPEG cache id", ()
 	assert.notEqual(
 		base,
 		cardEtag(cardCacheParts(sample({ locale: "locale:en" }), "jpeg")),
-	);
-	assert.notEqual(
-		base,
-		cardEtag(cardCacheParts(sample({ quality: "high" }), "jpeg")),
 	);
 	assert.notEqual(
 		base,
@@ -69,8 +68,14 @@ test("a new levels revision gets a new JPEG cache id and keeps the slot version"
 		cardEtag(cardCacheParts(a, "jpeg")),
 		cardEtag(cardCacheParts(b, "jpeg")),
 	);
-	assert.equal(cardSlot(a).version, cardSlot(b).version);
-	assert.equal(cardSlot(a).version, cardSlot(sample()).version);
+	assert.equal(
+		cardSlot(a, CARD_DISPLAY).version,
+		cardSlot(b, CARD_DISPLAY).version,
+	);
+	assert.equal(
+		cardSlot(a, CARD_DISPLAY).version,
+		cardSlot(sample(), CARD_DISPLAY).version,
+	);
 	const parts = cardCacheParts(a, "jpeg");
 	assert.equal(parts.at(-3), "lv:0123456789ab");
 	assert.equal(parts.at(-2), "v32");
@@ -101,14 +106,14 @@ test("no levels revision keeps today's id", () => {
 	);
 });
 
-test("same save + language + quality reuse the height cache id", () => {
+test("same save + language reuse the height cache id", () => {
 	const a = cardEtag(cardCacheParts(sample(), "height"));
 	const b = cardEtag(cardCacheParts(sample(), "height"));
 	assert.equal(a, b);
 	assert.notEqual(a, cardEtag(cardCacheParts(sample(), "jpeg")));
 });
 
-test("save, language, or quality each get a new height cache id", () => {
+test("save or language each get a new height cache id", () => {
 	const base = cardEtag(cardCacheParts(sample(), "height"));
 	assert.notEqual(
 		base,
@@ -118,13 +123,9 @@ test("save, language, or quality each get a new height cache id", () => {
 		base,
 		cardEtag(cardCacheParts(sample({ locale: "locale:en" }), "height")),
 	);
-	assert.notEqual(
-		base,
-		cardEtag(cardCacheParts(sample({ quality: "high" }), "height")),
-	);
 });
 
-test("cache bypass keeps the height id when save language and quality stay", () => {
+test("cache bypass keeps the height id when save and language stay", () => {
 	assert.equal(
 		cardEtag(cardCacheParts(sample(), "height")),
 		cardEtag(cardCacheParts(sample({ epoch: "123" }), "height")),
@@ -169,6 +170,28 @@ test("b30 avg bar setting changes get a new JPEG cache id", () => {
 		base,
 		cardEtag(cardCacheParts(sample({ background: "Song.0" }), "jpeg")),
 	);
+});
+
+test("the site's WebP and the bot's posted JPEG get keys of their own, apart from the old JPEG, under one version prefix", () => {
+	const input = sample();
+	const display = cardSlot(input, CARD_DISPLAY);
+	const posted = cardSlot(input, POSTED_IMAGE);
+	const old = {
+		...posted,
+		variant: cardCacheParts(input, "jpeg").join("|"),
+	};
+	const keys = [display, posted, old].map((slot) => cardR2Keys(slot));
+	assert.match(keys[0]?.key ?? "", /\.webp$/);
+	assert.match(keys[1]?.key ?? "", /\.jpg$/);
+	assert.match(keys[2]?.key ?? "", /\.jpg$/);
+	assert.equal(new Set(keys.map((k) => k.key)).size, 3);
+	for (const k of keys) {
+		assert.equal(k.current, keys[0]?.current);
+		assert.ok(k.key.startsWith(k.current));
+	}
+	assert.equal(cardEncodingPart(CARD_DISPLAY), "webp80");
+	assert.equal(cardEncodingPart(POSTED_IMAGE), "jpeg95");
+	assert.equal(cardCacheParts(input, "height").includes("webp80"), false);
 });
 
 test("parseCachedHeight keeps measured pixel heights", () => {
@@ -220,7 +243,6 @@ test("leaving P3 out of the SD adds a key part only while it is on", () => {
 			userId: "u",
 			saveRevision: "s",
 			locale: "en",
-			paintQuality: "fast",
 			epoch: "",
 			count: 33,
 			notes: {
@@ -254,7 +276,6 @@ test("the avg key follows the badge mode the card draws", () => {
 			userId: "u",
 			saveRevision: "s",
 			locale: "en",
-			paintQuality: "fast",
 			epoch: "",
 			count: 33,
 			notes: {
@@ -308,4 +329,188 @@ test("the avg key follows the badge mode the card draws", () => {
 		flag({ allowApiUsage: false, b30AvgKind: "all" }),
 		flag({ b30AvgKind: "none" }),
 	);
+});
+
+type KeyArgs = Parameters<typeof cardCacheInput>[0];
+
+const KEYS: {
+	name: string;
+	args: KeyArgs;
+	display: string;
+	posted: string;
+	heightId: string;
+}[] = [
+	{
+		name: "b30 flow card",
+		args: {
+			kind: "b30",
+			userId: "u-flow",
+			saveRevision: "saves.example/rev1|1790812800000",
+			locale: "en",
+			epoch: "",
+			count: 33,
+			notes: {
+				theme: "default",
+				showB30Analysis: true,
+				allowApiUsage: true,
+				b30AvgKind: "none",
+				b30AvgColor: "blue",
+			},
+			tagOn: false,
+			statsOn: true,
+			sdExcludeP3: false,
+			style: "classic",
+			levels: "",
+		},
+		display:
+			"cards/u-flow/b30/24ea31cb0d21a744-6dda9ea8ca52046ba2bbf53c673c5991.webp",
+		posted:
+			"cards/u-flow/b30/24ea31cb0d21a744-3b7fcc646457d7eca6b6a4f918ca4ba2.jpg",
+		heightId: "5d2e67ead0eeee95bb48f686",
+	},
+	{
+		name: "info ja portrait",
+		args: {
+			kind: "info",
+			userId: "user.name@example",
+			saveRevision: "saves.example/abc.save|1764547200000",
+			locale: "ja",
+			epoch: "1764547200000",
+			count: 33,
+			notes: {
+				theme: "dark",
+				showB30Analysis: true,
+				allowApiUsage: false,
+				b30AvgKind: "all",
+				b30AvgColor: "gold",
+				cardBackground: "Glaciaxion.0",
+			},
+			tagOn: true,
+			statsOn: true,
+			sdExcludeP3: false,
+			style: "portrait",
+			levels: "0123456789abcdef0123456789",
+		},
+		display:
+			"cards/user_name_example/info/e87e78c863d4b79d-7f9802eeb281cf7dab3da75610bd0615.webp",
+		posted:
+			"cards/user_name_example/info/e87e78c863d4b79d-ef69d3223c87a2dda1906f9c5cec697e.jpg",
+		heightId: "7e863ca162aa0fc0a29670f1",
+	},
+	{
+		name: "update zh timeline",
+		args: {
+			kind: "update",
+			userId: "861234567890123456",
+			saveRevision: "saves.example/def.save|1764633600000",
+			locale: "zh",
+			epoch: "",
+			count: 33,
+			notes: {
+				theme: "default",
+				showB30Analysis: false,
+				allowApiUsage: true,
+				b30AvgKind: "rank",
+				b30AvgColor: "blue",
+				rankScope: "both",
+				rankBandShow: "percent",
+			},
+			tagOn: true,
+			statsOn: false,
+			sdExcludeP3: false,
+			style: "timeline",
+			levels: "fedcba9876543210",
+		},
+		display:
+			"cards/861234567890123456/update/bfc870c71279e64c-38de7751b8c72a3939acabf0236f3ed0.webp",
+		posted:
+			"cards/861234567890123456/update/bfc870c71279e64c-5544bfc6b19a9cdf89cc70a598a5454f.jpg",
+		heightId: "dc823947daff6e14c2ba1a59",
+	},
+	{
+		name: "song en unicode user",
+		args: {
+			kind: "song",
+			userId: "ユーザー 1/x",
+			saveRevision: "saves.example/ghi.save|1700000000000",
+			locale: "en",
+			epoch: "1700000000000",
+			count: 33,
+			notes: {
+				theme: "default",
+				showB30Analysis: true,
+				allowApiUsage: true,
+				b30AvgKind: "all",
+				b30AvgColor: "blue",
+			},
+			tagOn: true,
+			statsOn: true,
+			sdExcludeP3: false,
+			style: "classic",
+			extra: "song:Glaciaxion.SunsetRay.0:AT:2026-12-01",
+			levels: "abcdef",
+		},
+		display:
+			"cards/_____1_x/song/93663fc6de57c38f-0cab43067909cba7399d0e15d065785f.webp",
+		posted:
+			"cards/_____1_x/song/93663fc6de57c38f-511ab4f0e31c290fbd074ceee7996132.jpg",
+		heightId: "d34c56205c0f7c7960a4a604",
+	},
+	{
+		name: "b30 table sd 45",
+		args: {
+			kind: "b30",
+			userId: "42",
+			saveRevision: "",
+			locale: "en",
+			epoch: "",
+			count: 45,
+			notes: {
+				theme: "default",
+				showB30Analysis: true,
+				allowApiUsage: true,
+				b30AvgKind: "top",
+				b30AvgColor: "red",
+			},
+			tagOn: true,
+			statsOn: true,
+			sdExcludeP3: true,
+			style: "table",
+			levels: "",
+		},
+		display:
+			"cards/42/b30/904b9761752ab153-ccbfe5aee0d43840a0fa2db468530cc5.webp",
+		posted:
+			"cards/42/b30/904b9761752ab153-764d134806f50ab44361612f717cb83a.jpg",
+		heightId: "437fe23ad8d7d865cf0edee6",
+	},
+];
+
+function keysOf(args: KeyArgs) {
+	const input = cardCacheInput(args);
+	return {
+		display: cardR2Keys(cardSlot(input, CARD_DISPLAY)).key,
+		posted: cardR2Keys(cardSlot(input, POSTED_IMAGE)).key,
+		heightId: cardEtag(cardCacheParts(input, "height")),
+	};
+}
+
+for (const v of KEYS) {
+	test(`the site's display key and height id: ${v.name}`, () => {
+		const got = keysOf(v.args);
+		assert.equal(got.display, v.display);
+		assert.equal(got.heightId, v.heightId);
+	});
+	test(`the bot's posted JPEG key stays put: ${v.name}`, () => {
+		assert.equal(keysOf(v.args).posted, v.posted);
+	});
+}
+
+test("an ACC floor draws another picture and gets keys of its own", () => {
+	const [base] = KEYS;
+	assert.ok(base);
+	const acc = keysOf({ ...base.args, extra: "acc:99.5" });
+	assert.notEqual(acc.posted, base.posted);
+	assert.notEqual(acc.display, base.display);
+	assert.ok(acc.posted.startsWith(base.posted.slice(0, -36)));
 });

@@ -49,7 +49,7 @@ function item(
 
 /**
  * Settings the WebUI added after card-i18n's settings copy was written (peer modes,
- * rank scope, quality, layouts…). Bot only: the WebUI has its own settings page
+ * rank scope, layouts…). Bot only: the WebUI has its own settings page
  */
 const COPY = {
 	en: {
@@ -118,18 +118,6 @@ const COPY = {
 		},
 		statsTitle: "Clear / FC / AP counts",
 		statsDesc: "The counts in the top right of B30 / x30 / fc30 / ct30 cards.",
-		qualityTitle: "Quality",
-		qualityDesc: "Sharper cards take longer to draw.",
-		quality: {
-			fast: {
-				title: "[0] Faster · normal",
-				description: "2× pixels; very tall cards drop to 1×.",
-			},
-			high: {
-				title: "[1] High quality · slower",
-				description: "As sharp as the renderer allows.",
-			},
-		},
 		backgroundTitle: "Background",
 		backgroundDesc: "Set with `value:<song name>`; `0` goes back to random.",
 		backgroundRandom: "[0] Random",
@@ -205,18 +193,6 @@ const COPY = {
 		},
 		statsTitle: "完成 / FC / AP 数量",
 		statsDesc: "B30 / x30 / fc30 / 越30 成绩图右上角的数量统计。",
-		qualityTitle: "画质",
-		qualityDesc: "画质越高，出图越慢。",
-		quality: {
-			fast: {
-				title: "[0]更快 · 普通",
-				description: "2 倍像素；特别长的图降为 1 倍。",
-			},
-			high: {
-				title: "[1]高画质 · 较慢",
-				description: "渲染器允许的最高清晰度。",
-			},
-		},
 		backgroundTitle: "背景",
 		backgroundDesc: "用 `value:<曲名>` 设置；`0` 恢复随机。",
 		backgroundRandom: "[0]随机",
@@ -303,18 +279,6 @@ const COPY = {
 		},
 		statsTitle: "クリア / FC / AP の数",
 		statsDesc: "B30 / x30 / fc30 / ct30 カード右上の件数。",
-		qualityTitle: "画質",
-		qualityDesc: "鮮明なカードほど描画に時間がかかります。",
-		quality: {
-			fast: {
-				title: "[0] 高速 · 標準",
-				description: "ピクセル数 2 倍。非常に縦長のカードは 1 倍になります。",
-			},
-			high: {
-				title: "[1] 高画質 · 低速",
-				description: "レンダラーが許す限り鮮明。",
-			},
-		},
 		backgroundTitle: "背景",
 		backgroundDesc: "`value:<曲名>` で設定。`0` でランダムに戻ります。",
 		backgroundRandom: "[0] ランダム",
@@ -351,7 +315,6 @@ export const SETTING_VALUES = {
 	avgcolor: ["red", "gold", "blue", "green"],
 	rankscope: ["all", "band", "both"],
 	rankshow: ["place", "percent"],
-	quality: ["fast", "high"],
 } as const;
 
 export function userSettingCard(
@@ -452,13 +415,6 @@ export function userSettingCard(
 				c.statsDesc,
 				onOff(notes.showRecordStats !== false),
 				t.onOff,
-			),
-			item(
-				"cardQuality",
-				c.qualityTitle,
-				c.qualityDesc,
-				notes.cardQuality === "high" ? "high" : "fast",
-				c.quality,
 			),
 			item(
 				"cardBackground",

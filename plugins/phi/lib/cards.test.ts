@@ -195,7 +195,6 @@ const notes = {
 	showB30Analysis: true,
 	showTagAnalysis: true,
 	showRecordStats: true,
-	cardQuality: "fast" as const,
 };
 
 async function card(

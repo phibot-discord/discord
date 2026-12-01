@@ -13,6 +13,7 @@ import {
 	r2WriteReady,
 	readPrivateR2Object,
 } from "./r2.ts";
+import { formatExt, formatMime, type RenderFormat } from "./sdk/index.ts";
 
 const CARD_TTL_MS = 6 * 60 * 60 * 1000;
 /** In the private cache bucket (r2CacheConfig), which expires everything 7 days after it is written */
@@ -108,12 +109,13 @@ export function cacheKey(kind: string, userId: string, etag: string): string {
 type PngStore = { store: KvStore };
 
 /** One card as R2 files it: `version` changes when the card goes stale (new save, cache bypass, renderer), `variant`
- * covers everything a user can pick (style, locale, options) */
+ * covers everything a user can pick (style, locale, options) and the encoding */
 export type CardSlot = {
 	userId: string;
 	kind: string;
 	version: string;
 	variant: string;
+	format: RenderFormat;
 };
 
 function digest(text: string, hex: number): string {
@@ -124,14 +126,14 @@ function userCardDir(userId: string): string {
 	return `${CARD_R2_PREFIX}/${userId.replace(/[^\w-]/g, "_")}/`;
 }
 
-/** `cards/<user>/<kind>/<version>-<variant>.jpg`: a user's cards share a folder, a kind's current files a prefix */
+/** `cards/<user>/<kind>/<version>-<variant>.<ext>`: a user's cards share a folder, a kind's current files a prefix */
 export function cardR2Keys(slot: CardSlot) {
 	const dir = `${userCardDir(slot.userId)}${slot.kind}/`;
 	const version = digest(slot.version, 16);
 	return {
 		dir,
 		current: `${dir}${version}-`,
-		key: `${dir}${version}-${digest(slot.variant, 32)}.jpg`,
+		key: `${dir}${version}-${digest(slot.variant, 32)}.${formatExt(slot.format)}`,
 	};
 }
 
@@ -139,12 +141,12 @@ function cacheReady(): boolean {
 	return r2WriteReady(r2CacheConfig());
 }
 
-export function cardDownloadFilename(kind: string): string {
-	return `${kind.replace(/[^\w.-]+/g, "_")}.jpg`;
+export function cardDownloadFilename(kind: string, ext = "jpg"): string {
+	return `${kind.replace(/[^\w.-]+/g, "_")}.${ext}`;
 }
 
-export function cardFilenameFromCacheKey(key: string): string {
-	return cardDownloadFilename(key.split(":")[3] || "card");
+export function cardFilenameFromCacheKey(key: string, ext = "jpg"): string {
+	return cardDownloadFilename(key.split(":")[3] || "card", ext);
 }
 
 export type CachedCard = { bytes: Buffer; store: "mem" | "r2" | "kv" };
@@ -204,26 +206,34 @@ async function dropStaleCards(dir: string, current: string) {
 	if (stale.length) logger.info(`card cache: ${stale.length} stale removed`);
 }
 
-async function persistPng(
+type CardFile = { key: string; bytes: Buffer; slot?: CardSlot };
+
+async function persistCards(
 	host: PngStore,
-	key: string,
-	bytes: Buffer,
-	slot: CardSlot | undefined,
+	main: CardFile,
+	others: CardFile[],
 ) {
 	try {
 		if (cacheReady()) {
-			if (!slot) return;
-			const at = cardR2Keys(slot);
-			await putR2Object(at.key, bytes, "image/jpeg", {
-				contentDisposition: `attachment; filename="${cardFilenameFromCacheKey(key)}"`,
-				cache: "no-store",
-				background: true,
-				cfg: r2CacheConfig(),
-			});
-			await dropStaleCards(at.dir, at.current);
+			const placed = [main, ...others].flatMap((f) =>
+				f.slot ? [{ ...f, slot: f.slot, at: cardR2Keys(f.slot) }] : [],
+			);
+			const first = placed[0];
+			if (!first) return;
+			await Promise.all(
+				placed.map((f) =>
+					putR2Object(f.at.key, f.bytes, formatMime(f.slot.format), {
+						contentDisposition: `attachment; filename="${cardFilenameFromCacheKey(f.key, formatExt(f.slot.format))}"`,
+						cache: "no-store",
+						background: true,
+						cfg: r2CacheConfig(),
+					}),
+				),
+			);
+			await dropStaleCards(first.at.dir, first.at.current);
 			return;
 		}
-		await host.store.set(key, bytes.toString("base64"), {
+		await host.store.set(main.key, main.bytes.toString("base64"), {
 			ttlMs: CARD_TTL_MS,
 			background: true,
 		});
@@ -238,11 +248,24 @@ export async function writeCachedPng(
 	host: PngStore,
 	key: string,
 	bytes: Buffer,
-	opts: CardCacheOpts = {},
+	opts: CardCacheOpts & { display?: CardFile } = {},
 ): Promise<void> {
 	rememberPng(key, bytes);
 	if (opts.durable === false) return;
-	runInBackground(persistPng(host, key, bytes, opts.slot));
+	runInBackground(
+		persistCards(
+			host,
+			{ key, bytes, slot: opts.slot },
+			opts.display ? [opts.display] : [],
+		),
+	);
+}
+
+export function resetCardCacheForTest() {
+	pngBufferCache.clear();
+	pngBufferBytes = 0;
+	heightMem.clear();
+	cleanedDirs.clear();
 }
 
 /** After a cache bypass every card the user has is stale: drop the whole folder */
