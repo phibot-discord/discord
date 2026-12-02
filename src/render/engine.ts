@@ -58,16 +58,21 @@ const heightCache = new Map<string, number>();
 const HEIGHT_CACHE_MAX = 200;
 
 /** Root wrapper and canvas filler; both passes style them, so they share one parsed tree */
-function wrapPixelRoot(html: string) {
+function wrapPixelRoot(html: string, badge?: BadgeSide) {
 	const root = `<div class="phi-pixel-fill"></div><div class="phi-pixel-root">`;
+	const end = `${badge ? `<div class="phi-source-badge is-${badge}">PhiBot Save</div>` : ""}</div>`;
 	if (/<body\b/i.test(html)) {
 		const opened = html.replace(/<body\b([^>]*)>/i, `<body$1>${root}`);
 		return /<\/body>/i.test(opened)
-			? opened.replace(/<\/body>/i, "</div></body>")
-			: `${opened}</div>`;
+			? opened.replace(/<\/body>/i, `${end}</body>`)
+			: `${opened}${end}`;
 	}
-	return `${root}${html}</div>`;
+	return `${root}${html}${end}`;
 }
+
+export type BadgeSide = "left" | "right";
+
+const SOURCE_BADGE_CSS = `.phi-source-badge { position: absolute; top: 12px; z-index: 50; margin: 0; padding: 3px 10px 4px; border: 1px solid rgba(255, 255, 255, 0.4); border-radius: 10px; background-color: rgba(8, 12, 22, 0.72); color: #ffffff; font-family: Aldrich, NotoSansSC, sans-serif; font-size: 13px; line-height: 1.2; letter-spacing: 0.04em; white-space: nowrap; } .phi-source-badge.is-right { right: 12px; } .phi-source-badge.is-left { left: 12px; }`;
 
 function rootBoxCss(cssWidth: number) {
 	return `html, body { position: relative !important; width: ${cssWidth}px !important; height: auto !important; min-height: min-content !important; overflow: visible !important; transform: none !important; }`;
@@ -173,6 +178,7 @@ export type RenderHtmlOptions = {
 	paintQuality?: PaintQuality;
 	maxRatio?: number;
 	signal?: AbortSignal;
+	badge?: BadgeSide;
 };
 
 export class RenderEngine {
@@ -274,6 +280,7 @@ export class RenderEngine {
 			...sheets.sheets,
 			`.help_box, .line { overflow: visible !important; max-height: none !important; }`,
 			...inline,
+			...(opts.badge ? [SOURCE_BADGE_CSS] : []),
 		].map((sheet) => (ja ? preferJapaneseFonts(sheet) : sheet));
 		const vars = new Map<string, string>();
 		for (const s of rawSheets) collectRootVars(s, vars);
@@ -300,7 +307,7 @@ export class RenderEngine {
 		);
 		// One tree for both passes (the pixel ratio is a render option); emoji are fetched here, before the raster lock
 		const remote = await withRemoteImages(
-			fromHtml(wrapPixelRoot(prepared)).node,
+			fromHtml(wrapPixelRoot(prepared, opts.badge)).node,
 			{ emoji: mayHaveEmoji(prepared) },
 		);
 		const assetsMs = performance.now() - tAssets;
@@ -490,6 +497,7 @@ export class RenderEngine {
 			encoding?: RenderEncoding;
 			alternates?: RenderEncoding[];
 			signal?: AbortSignal;
+			badge?: boolean;
 		} = {},
 	): Promise<RenderedImage> {
 		const started = performance.now();
@@ -510,6 +518,7 @@ export class RenderEngine {
 			paintQuality: opts.paintQuality,
 			maxRatio: def.maxRatio,
 			signal: opts.signal,
+			badge: opts.badge ? (def.badgeSide ?? "right") : undefined,
 		});
 		logger.info(
 			`renderTemplate ${def.id} total ${fmtMs(performance.now() - started)}`,

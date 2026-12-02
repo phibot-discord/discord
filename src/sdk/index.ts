@@ -82,6 +82,7 @@ export type TemplateDefinition = {
 	quality?: number;
 	/** Device-pixel ceiling for `high` paint quality (default: the engine's 2×). */
 	maxRatio?: number;
+	badgeSide?: "left" | "right";
 	html: (
 		data: Record<string, unknown>,
 		helpers: TemplateHelpers,
@@ -98,6 +99,7 @@ export type RenderOptions = {
 	alternates?: RenderEncoding[];
 	/** Abort to stop the render at its next stage and free its raster-lock slot */
 	signal?: AbortSignal;
+	badge?: boolean;
 };
 
 export type Kv = {

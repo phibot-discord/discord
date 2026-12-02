@@ -1,5 +1,6 @@
 import type { Context } from "../../../src/sdk/index.ts";
 import { resolvePhiLocale } from "./card-i18n.ts";
+import { isCloudSyncToken } from "./cloud-sync.ts";
 import { getNotes } from "./notes.ts";
 import { type ProgressFilter, progressSnap, targetsSnap } from "./snapshot.ts";
 import { needSave } from "./util.ts";
@@ -23,7 +24,7 @@ export async function sendSnapshot(
 	const img = await ctx.render(
 		snap.id,
 		snap.data as unknown as Record<string, unknown>,
-		{ height: snap.height },
+		{ height: snap.height, badge: isCloudSyncToken(got.save.session) },
 	);
 	await ctx.reply({
 		content: caption,

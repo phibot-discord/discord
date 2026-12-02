@@ -47,6 +47,7 @@ import {
 } from "./card-styles.ts";
 import { b19Card, infoCard } from "./cards.ts";
 import { knownBackground } from "./catalog.ts";
+import { isCloudSyncToken } from "./cloud-sync.ts";
 import { fCompute } from "./fcompute.ts";
 import {
 	buildUpdateCard,
@@ -232,6 +233,7 @@ export async function sendCard(
 				? `acc:${opts.accMin}`
 				: undefined,
 		levels: loadedLevelsRevision(),
+		source: isCloudSyncToken(got.save.session) ? "phibot" : undefined,
 	});
 	const prep: Prep = {
 		ctx,
@@ -353,6 +355,7 @@ async function paintFreshCard(
 				alternates: [CARD_DISPLAY],
 				...heights,
 				signal: AbortSignal.timeout(RENDER_TIMEOUT_MS),
+				badge: isCloudSyncToken(prep.save.session),
 			}),
 			RENDER_TIMEOUT_MS,
 			id,
