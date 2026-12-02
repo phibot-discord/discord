@@ -72,7 +72,7 @@ function wrapPixelRoot(html: string, badge?: BadgeSide) {
 
 export type BadgeSide = "left" | "right";
 
-const SOURCE_BADGE_CSS = `.phi-source-badge { position: absolute; top: 12px; z-index: 50; margin: 0; padding: 3px 10px 4px; border: 1px solid rgba(255, 255, 255, 0.4); border-radius: 10px; background-color: rgba(8, 12, 22, 0.72); color: #ffffff; font-family: Aldrich, NotoSansSC, sans-serif; font-size: 13px; line-height: 1.2; letter-spacing: 0.04em; white-space: nowrap; } .phi-source-badge.is-right { right: 12px; } .phi-source-badge.is-left { left: 12px; }`;
+const SOURCE_BADGE_CSS = `.phi-source-badge { position: absolute; top: 12px; z-index: 50; display: flex; align-items: center; justify-content: center; height: 24px; margin: 0; padding: 2px 11px 0; border: 1px solid rgba(255, 255, 255, 0.4); border-radius: 12px; background-color: rgba(8, 12, 22, 0.72); color: #ffffff; font-family: Aldrich, NotoSansSC, sans-serif; font-size: 13px; line-height: 1; letter-spacing: 0.04em; white-space: nowrap; } .phi-source-badge.is-right { right: 12px; } .phi-source-badge.is-left { left: 12px; }`;
 
 function rootBoxCss(cssWidth: number) {
 	return `html, body { position: relative !important; width: ${cssWidth}px !important; height: auto !important; min-height: min-content !important; overflow: visible !important; transform: none !important; }`;
