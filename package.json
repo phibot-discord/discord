@@ -18,19 +18,19 @@
 		"fmt": "pnpx @biomejs/biome format --write"
 	},
 	"dependencies": {
-		"@takumi-rs/core": "2.19.0",
+		"@takumi-rs/core": "2.22.1",
 		"art-template": "^4.13.4",
-		"discord.js": "^14.27.0",
+		"discord.js": "^14.28.1",
 		"jszip": "^3.10.2",
 		"qrcode": "^1.5.4",
-		"sharp": "^0.35.5",
-		"takumi-js": "^2.19.0",
-		"undici": "^8.11.2",
+		"sharp": "^0.35.6",
+		"takumi-js": "^2.22.1",
+		"undici": "^8.14.0",
 		"yaml": "^2.9.1"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "2.5.15",
-		"@types/node": "^26.6.4",
+		"@biomejs/biome": "2.6.10",
+		"@types/node": "^26.6.11",
 		"tsx": "^4.23.15",
 		"typescript": "^7.0.2"
 	}
