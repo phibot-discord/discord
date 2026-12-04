@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { basename } from "node:path";
 import {
 	type ImageSource,
@@ -22,11 +21,9 @@ import {
 	type TemplateDefinition,
 } from "../sdk/index.ts";
 import {
-	collectRootVars,
 	collectStylesheets,
 	isJapaneseDocument,
 	preferJapaneseFonts,
-	resolveCssVars,
 	stripScripts,
 	stripUnsupportedCss,
 } from "./css.ts";
@@ -100,24 +97,15 @@ function rememberHeight(key: string, height: number) {
 const cssTransformCache = new Map<string, string>();
 const CSS_CACHE_MAX = 256;
 
-function transformSheet(
-	sheet: string,
-	vars: Map<string, string>,
-	varsKey: string,
-): string {
-	const key = createHash("sha1")
-		.update(varsKey)
-		.update("\0")
-		.update(sheet)
-		.digest("hex");
-	const hit = cssTransformCache.get(key);
+function transformSheet(sheet: string): string {
+	const hit = cssTransformCache.get(sheet);
 	if (hit !== undefined) {
-		cssTransformCache.delete(key);
-		cssTransformCache.set(key, hit);
+		cssTransformCache.delete(sheet);
+		cssTransformCache.set(sheet, hit);
 		return hit;
 	}
-	const out = stripUnsupportedCss(resolveCssVars(sheet, vars));
-	cssTransformCache.set(key, out);
+	const out = stripUnsupportedCss(sheet);
+	cssTransformCache.set(sheet, out);
 	evictOldest(cssTransformCache, CSS_CACHE_MAX);
 	return out;
 }
@@ -275,19 +263,12 @@ export class RenderEngine {
 
 		const ja = isJapaneseDocument(rawHtml);
 		const prepared = ja ? preferJapaneseFonts(html) : html;
-		// `<style>` blocks were pulled into `inline` above, so fromHtml() has no CSS to add
-		const rawSheets = [
+		const sharedSheets = [
 			...sheets.sheets,
 			`.help_box, .line { overflow: visible !important; max-height: none !important; }`,
 			...inline,
 			...(opts.badge ? [SOURCE_BADGE_CSS] : []),
-		].map((sheet) => (ja ? preferJapaneseFonts(sheet) : sheet));
-		const vars = new Map<string, string>();
-		for (const s of rawSheets) collectRootVars(s, vars);
-		const varsKey = createHash("sha1")
-			.update([...vars].flat().join("\0"))
-			.digest("hex");
-		const sharedSheets = rawSheets.map((s) => transformSheet(s, vars, varsKey));
+		].map((sheet) => transformSheet(ja ? preferJapaneseFonts(sheet) : sheet));
 		const tAssets = performance.now();
 		const missing = new Set(rewritten.missingImages);
 		const cssImages = sharedSheets.flatMap((s) => collectCssImages(s, missing));
@@ -298,18 +279,26 @@ export class RenderEngine {
 				`card ${id}: ${missingImages.length} image(s) missing: ${names.join(", ")}`,
 			);
 		}
-		const local = await fitPaintImages(
-			[...rewritten.images, ...cssImages].map((i) => ({
-				src: i.src,
-				data: i.data,
-				cache: "auto" as const,
-			})),
-		);
-		// One tree for both passes (the pixel ratio is a render option); emoji are fetched here, before the raster lock
-		const remote = await withRemoteImages(
-			fromHtml(wrapPixelRoot(prepared, opts.badge)).node,
-			{ emoji: mayHaveEmoji(prepared) },
-		);
+		const wrappedHtml = wrapPixelRoot(prepared, opts.badge);
+		const hasEmoji = mayHaveEmoji(prepared);
+		const [local, remote] = await Promise.all([
+			fitPaintImages(
+				[...rewritten.images, ...cssImages].map((i) => ({
+					src: i.src,
+					data: i.data,
+					cache: "auto" as const,
+				})),
+			),
+			// Skip JS HTML parsing + tree building when there are no emoji; Takumi parses HTML natively in Rust
+			hasEmoji
+				? withRemoteImages(fromHtml(wrappedHtml).node, { emoji: true })
+				: Promise.resolve<{ source: string | Node; images: ImageSource[] }>({
+						source: wrappedHtml,
+						images: [],
+					}),
+		]);
+		const renderSource: Node | string =
+			"node" in remote ? remote.node : remote.source;
 		const assetsMs = performance.now() - tAssets;
 
 		const paintQuality = opts.paintQuality ?? "fast";
@@ -332,19 +321,24 @@ export class RenderEngine {
 		}
 
 		const renderer = await fontsReady;
-		const fontFamilies = [...PHI_FONT_FAMILIES];
-		const paintLocked = (node: Node, images: ImageSource[]) =>
+		const fontFamilies = ja
+			? ["NotoSansJP", ...PHI_FONT_FAMILIES.filter((f) => f !== "NotoSansJP")]
+			: [...PHI_FONT_FAMILIES];
+		const lang = ja ? "ja" : "zh-CN";
+		const useNative =
+			!opts.alternates?.length && (format === "webp" || format === "png");
+		const paintLocked = (source: Node | string, images: ImageSource[]) =>
 			renderLock.run(async () => {
 				const measureHeight = async (ratio: number) => {
 					signal?.throwIfAborted();
-					const measured = await renderer.measure(node, {
+					const measured = await renderer.measure(source, {
 						width: Math.round(width * ratio),
 						height: Math.round(MEASURE_VIEWPORT_H * ratio),
 						devicePixelRatio: ratio,
 						css: [...sharedSheets, rootBoxCss(width), measureRootCss(width)],
 						images,
 						fontFamilies,
-						lang: "zh-CN",
+						lang,
 						signal,
 					});
 					const boxW = (measured.width || 0) / ratio;
@@ -402,42 +396,36 @@ export class RenderEngine {
 				}
 				signal?.throwIfAborted();
 				const t0 = performance.now();
-				const raw = await renderer.render(node, {
+				const buf = await renderer.render(source, {
 					width: paint.width,
 					height: paint.height,
 					devicePixelRatio: paint.ratio,
-					format: "raw",
+					format: useNative ? format : "raw",
+					...(useNative && format === "webp" ? { quality } : {}),
 					css: [...sharedSheets, rootBoxCss(width), paintRootCss(width, paint)],
 					images,
 					fontFamilies,
-					lang: "zh-CN",
+					lang,
 					signal,
 				});
 				const rasterMs = performance.now() - t0;
-				signal?.throwIfAborted();
-				const encoded = await encodeRaw(
-					raw,
-					{ width: paint.width, height: paint.height },
-					{ format, quality, effort: opts.effort },
-					opts.alternates ?? [],
-				);
 				return {
-					encoded: { ...encoded, rasterMs },
+					buf,
+					paint,
 					height,
 					ratio: paint.ratio,
+					rasterMs,
 					measureMs,
 				};
 			}, signal);
 
 		let painted: Awaited<ReturnType<typeof paintLocked>>;
 		try {
-			painted = await paintLocked(remote.node, [...local, ...remote.images]);
+			painted = await paintLocked(renderSource, [...local, ...remote.images]);
 		} catch (err) {
-			// A remote image that passed the byte sniff but Takumi cannot decode must not fail the card
-			const broken =
-				signal?.aborted || !remote.images.length
-					? []
-					: await undecodableImages(renderer, remote.images);
+			if (signal?.aborted || !remote.images.length || !("node" in remote))
+				throw err;
+			const broken = await undecodableImages(renderer, remote.images);
 			if (!broken.length) throw err;
 			logger.warn(
 				`card ${id}: dropped undecodable remote images ${broken.join(", ")}`,
@@ -449,8 +437,26 @@ export class RenderEngine {
 				...remote.images.filter((i) => !gone.has(i.src)),
 			]);
 		}
-		const { encoded, ratio, measureMs } = painted;
+		signal?.throwIfAborted();
+		const { ratio, measureMs, rasterMs } = painted;
 		height = painted.height;
+		// Sharp encoding runs outside renderLock so the raster slot is free immediately
+		const encoded = useNative
+			? {
+					main: {
+						bytes: Buffer.from(painted.buf),
+						mime: formatMime(format),
+						ext: formatExt(format),
+					},
+					alternates: [] as EncodedImage[],
+					encodeMs: 0,
+				}
+			: await encodeRaw(
+					painted.buf,
+					{ width: painted.paint.width, height: painted.paint.height },
+					{ format, quality, effort: opts.effort },
+					opts.alternates ?? [],
+				);
 
 		const ms = performance.now() - started;
 		const ratioLabel = Number.isInteger(ratio)
@@ -462,7 +468,7 @@ export class RenderEngine {
 			.join(" + ");
 		const exts = [main, ...alternates].map((img) => img.ext).join("+");
 		logger.ok(
-			`card ${id} ${width}x${height} @${ratioLabel}x ${paintQuality} ${sizes} in ${Math.round(ms)}ms (raster ${fmtMs(encoded.rasterMs)} ${exts} ${fmtMs(encoded.encodeMs)})`,
+			`card ${id} ${width}x${height} @${ratioLabel}x ${paintQuality} ${sizes} in ${Math.round(ms)}ms (raster ${fmtMs(rasterMs)} ${exts} ${fmtMs(encoded.encodeMs)})`,
 		);
 		return {
 			bytes: main.bytes,
@@ -474,7 +480,7 @@ export class RenderEngine {
 			timings: {
 				assetsMs,
 				measureMs,
-				rasterMs: encoded.rasterMs,
+				rasterMs,
 				encodeMs: encoded.encodeMs,
 				paintMs: ms,
 				heightCache: heightCached,

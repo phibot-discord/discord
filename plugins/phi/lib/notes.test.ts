@@ -11,6 +11,7 @@ import {
 	patchNotes,
 	setB30AvgKind,
 	setUserLocale,
+	shownB30AvgKind,
 } from "./notes.ts";
 
 function memKv() {
@@ -24,9 +25,36 @@ function memKv() {
 	return { map, db };
 }
 
+test("peer badges show as Off while API lookups are off, whatever mode is stored", () => {
+	assert.equal(
+		shownB30AvgKind({ b30AvgKind: "rank", allowApiUsage: false }),
+		"none",
+	);
+	assert.equal(
+		shownB30AvgKind({ b30AvgKind: "rank", allowApiUsage: true }),
+		"rank",
+	);
+	assert.equal(
+		shownB30AvgKind({ b30AvgKind: "b30", allowApiUsage: true }),
+		"all",
+	);
+});
+
+test("picking a badge mode after the bot turned lookups off turns them back on", async () => {
+	const kv = memKv();
+	kv.map.set(
+		kvKey("notes", "u9"),
+		JSON.stringify({ allowApiUsage: false, b30AvgKind: "top" }),
+	);
+	await patchNotes(kv.db, "u9", { b30AvgKind: "all", allowApiUsage: true });
+	const notes = await getNotes(kv.db, "u9");
+	assert.equal(notes.allowApiUsage, true);
+	assert.equal(shownB30AvgKind(notes), "all");
+});
+
 test("b30AvgKind accepts the peer modes, rank and none only", () => {
 	assert.deepEqual([...B30_AVG_KINDS], ["all", "top", "rank", "none"]);
-	// B30 average is gone (phib19 answers it with no figures): a stored one reads as Average
+	// phib19 answers B30 averages with no figures: a stored one reads as Average
 	assert.ok(!isB30AvgKind("b30"));
 	for (const kind of B30_AVG_KINDS) assert.ok(isB30AvgKind(kind));
 	assert.ok(!isB30AvgKind("Rank"));
@@ -44,7 +72,6 @@ test("getNotes keeps any stored mode; b30AvgKindOf reads unknown ones as all", a
 	const notes = await getNotes(kv.db, "u1");
 	assert.equal(notes.b30AvgKind, "median");
 	assert.equal(b30AvgKindOf(notes), "all");
-	// Another webui setting saved later doesn't overwrite it
 	await patchNotes(kv.db, "u1", { peerWait: true });
 	const raw = JSON.parse(kv.map.get(kvKey("notes", "u1"))!);
 	assert.equal(raw.b30AvgKind, "median");

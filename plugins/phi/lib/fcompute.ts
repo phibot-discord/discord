@@ -1,5 +1,3 @@
-import { jaroWinklerDistance } from "./jaro.ts";
-
 let backgroundOf = (_name: string): string => "";
 
 export function bindBackground(fn: (name: string) => string) {
@@ -23,11 +21,13 @@ function shanghaiDateFormat() {
 
 export const fCompute = {
 	rks(acc: number, difficulty: number) {
-		if (acc === 100) return Number(difficulty);
+		if (acc >= 100) return Number(difficulty);
 		if (acc < 70) return 0;
-		return difficulty * (((acc - 55) / 45) * ((acc - 55) / 45));
+		const t = (acc - 55) / 45;
+		return difficulty * t * t;
 	},
 	rate(realScore: number, fc: boolean | number, totScore = 1_000_000) {
+		if (totScore <= 0) return "NEW";
 		if (realScore === totScore) return "phi";
 		if (fc) return "FC";
 		if (realScore >= totScore * 0.96) return "V";
@@ -41,9 +41,6 @@ export const fCompute = {
 	comJust1Good(score: number, maxc: number) {
 		const tar = 900000 * (1 - 0.35 / maxc) + 100000;
 		return Math.abs(score - tar) <= 2;
-	},
-	objectKeys<T extends Record<PropertyKey, unknown>>(record: T): (keyof T)[] {
-		return Object.keys(record) as (keyof T)[];
 	},
 	range(value: number, span: number[]) {
 		const a = span[0] ?? 0;
@@ -62,38 +59,6 @@ export const fCompute = {
 	},
 	getBackground(saveBackground: string) {
 		return backgroundOf(saveBackground);
-	},
-	fuzzySearch(str: string, data: Record<string, string[]>) {
-		const result: { key: string; score: number; value: string }[] = [];
-		for (const [key, values] of Object.entries(data || {})) {
-			const score = jaroWinklerDistance(str, key);
-			if (score > 0.8)
-				for (const value of values || []) result.push({ key, score, value });
-		}
-		return result.sort((a, b) => b.score - a.score);
-	},
-	updateB30<
-		T extends { rks: number; acc: number; id: string; difficulty?: number },
-	>(b30List: { phi: T[]; b27: T[] }, incoming: T[]) {
-		let phi = [...b30List.phi];
-		let b27 = [...b30List.b27];
-		const newRecords = [...incoming].sort((a, b) => b.rks - a.rks);
-		const newPhis = newRecords.filter((record) => record.acc >= 100);
-		const newPhiKeys = newPhis.map((item) => `${item.id}-${item.difficulty}`);
-		const newRecordKeys = newRecords.map(
-			(item) => `${item.id}-${item.difficulty}`,
-		);
-		phi = phi.filter(
-			(item) => !newPhiKeys.includes(`${item.id}-${item.difficulty}`),
-		);
-		b27 = b27.filter(
-			(item) => !newRecordKeys.includes(`${item.id}-${item.difficulty}`),
-		);
-		phi.push(...newPhis);
-		phi = phi.sort((a, b) => b.rks - a.rks).slice(0, 3);
-		b27.push(...newRecords);
-		b27 = b27.sort((a, b) => b.rks - a.rks).slice(0, 27);
-		return { phi, b27 };
 	},
 	convertRichText(richText?: string) {
 		if (!richText) return richText;
@@ -140,48 +105,47 @@ export const fCompute = {
 				wrap(whole, inner, "<b>", "</b>"),
 			);
 		}
-		return out.replace(/\n\r?/g, "<br>");
-	},
-	suggest(rks: number, difficulty: number, count?: number) {
-		const ans = 45 * Math.sqrt(rks / difficulty) + 55;
-		if (ans >= 100) return count !== undefined ? "无法推分" : -1;
-		return count !== undefined ? `${ans.toFixed(count)}%` : ans;
-	},
-	getValueFromRange(percent: number, range: [number, number]) {
-		if (range[0] === range[1]) return range[0];
-		return Math.round(((range[1] - range[0]) * percent) / 100 + range[0]);
-	},
-	ped(num: number, cover: number) {
-		return num.toString().padStart(cover, "0");
-	},
-	std_score(score: number) {
-		const s1 = Math.floor(score / 1e6);
-		const s2 = Math.floor(score / 1e3) % 1e3;
-		const s3 = score % 1e3;
-		return `${s1}'${fCompute.ped(s2, 3)}'${fCompute.ped(s3, 3)}`;
+		return out.replace(/\r\n|\n\r|\n/g, "<br>");
 	},
 	formatDate(date?: Date | string | number, formater = "YYYY/MM/DD hh:mm:ss") {
-		const d = date ? new Date(date) : new Date();
-		const parts = Object.fromEntries(
-			shanghaiDateFormat()
-				.formatToParts(d)
-				.map((p) => [p.type, p.value]),
-		);
+		const d = date != null ? new Date(date) : new Date();
+		let year = "";
+		let month = "";
+		let day = "";
+		let hour = "";
+		let minute = "";
+		let second = "";
+		for (const p of shanghaiDateFormat().formatToParts(d)) {
+			switch (p.type) {
+				case "year":
+					year = p.value;
+					break;
+				case "month":
+					month = p.value;
+					break;
+				case "day":
+					day = p.value;
+					break;
+				case "hour":
+					hour = p.value;
+					break;
+				case "minute":
+					minute = p.value;
+					break;
+				case "second":
+					second = p.value;
+					break;
+			}
+		}
+		if (formater === "YYYY/MM/DD hh:mm:ss") {
+			return `${year}/${month}/${day} ${hour}:${minute}:${second}`;
+		}
 		return formater
-			.replace("YYYY", parts.year ?? "")
-			.replace("MM", parts.month ?? "")
-			.replace("DD", parts.day ?? "")
-			.replace("hh", parts.hour ?? "")
-			.replace("mm", parts.minute ?? "")
-			.replace("ss", parts.second ?? "");
-	},
-	rgbaToGradient(rgba?: string) {
-		if (!rgba) return undefined;
-		const parts = rgba.split(",");
-		if (parts.length < 3) return undefined;
-		const r = parts[0]!.trim();
-		const g = parts[1]!.trim();
-		const b = parts[2]!.trim();
-		return `linear-gradient(90deg, rgb(${r},${g},${b}) 95px, transparent 95px, rgba(${r},${g},${b},0.53) 105px, rgba(${r},${g},${b},0.53) 50%, transparent 100%)`;
+			.replace("YYYY", year)
+			.replace("MM", month)
+			.replace("DD", day)
+			.replace("hh", hour)
+			.replace("mm", minute)
+			.replace("ss", second);
 	},
 };

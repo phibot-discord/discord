@@ -280,7 +280,7 @@ test("radar plot is a white PNG, not a black Takumi SVG/clip-path fill", async (
 
 	const html = await tagRadarHtml(radar);
 	assert.match(html, /class="tag-radar-plot"/);
-	assert.match(html, /src="file:\/\//);
+	assert.match(html, /src="data:image\/svg\+xml;base64,/);
 	assert.match(html, /读谱/);
 	assert.match(html, /16\.34/);
 
@@ -316,12 +316,12 @@ test("radar plot is a white PNG, not a black Takumi SVG/clip-path fill", async (
 		);
 	}
 	const afterIll = applyIllPaths(html, illMap);
-	assert.match(afterIll, /src="file:\/\//);
+	assert.match(afterIll, /src="data:image\/svg\+xml;base64,/);
 	assert.doesNotMatch(afterIll, /\/tmp\/phi-web-ill\//);
 
 	const rewritten = rewriteLocalUrls(afterIll, process.cwd());
 	assert.equal(rewritten.images.length, 1);
-	assert.match(rewritten.images[0]!.src, /^file:\/\//);
+	assert.match(rewritten.images[0]!.src, /^data:image\/svg\+xml;base64,/);
 
 	const bgPng = await sharp({
 		create: {

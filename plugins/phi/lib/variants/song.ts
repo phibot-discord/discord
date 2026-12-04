@@ -8,7 +8,10 @@ import {
 import type { LookupState, SongCardData, SongLevelRow } from "../song-card.ts";
 import { fitFontPx, textEm } from "../text-fit.ts";
 import { splitTitle } from "./b19-portrait.ts";
+import { ellipsizePx as ellipsize, fmtScore7 as fmtScore } from "./shared.ts";
 import type { CardData, CardVariant } from "./types.ts";
+
+export { fmtScore };
 
 const COPY = {
 	en: {
@@ -201,14 +204,6 @@ const METER_W = 190;
 
 type FitText = { px: number; lines: string[] };
 
-function ellipsize(text: string, widthPx: number, px: number) {
-	if (textEm(text) * px <= widthPx) return text;
-	const chars = [...text];
-	while (chars.length && textEm(`${chars.join("").trimEnd()}…`) * px > widthPx)
-		chars.pop();
-	return `${chars.join("").trimEnd()}…`;
-}
-
 export function fitLines(
 	text: string,
 	widthPx: number,
@@ -226,10 +221,6 @@ export function fitLines(
 		if (px >= opts.min) return { px, lines: [head, tail] };
 	}
 	return { px: opts.min, lines: [ellipsize(clean, widthPx, opts.min)] };
-}
-
-export function fmtScore(score: number) {
-	return String(Math.max(0, Math.round(score))).padStart(7, "0");
 }
 
 function fmtAcc(acc: number, digits = 4) {

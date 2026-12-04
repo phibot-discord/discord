@@ -58,7 +58,7 @@ import {
 import { getNotes, type UserNotes } from "./notes.ts";
 import type { PhiRuntime } from "./runtime.ts";
 import type { Save } from "./save.ts";
-import { getToken, saveIdentity } from "./saves.ts";
+import { saveIdentity } from "./saves.ts";
 import { buildSongCard } from "./song-card.ts";
 import { needSave, phiCatalog } from "./util.ts";
 
@@ -183,9 +183,11 @@ export async function sendCard(
 	opts: SendCardOpts = {},
 ) {
 	const started = performance.now();
-	const [got, loaded] = await Promise.all([
+	const store = ctx.service<KvStore>("kv");
+	const [got, loaded, epoch] = await Promise.all([
 		opts.got ?? needSave(ctx),
 		opts.notes ?? getNotes(ctx.db, ctx.userId),
+		getCardEpoch(store, ctx.userId),
 	]);
 	if (!got) return;
 	const notes = {
@@ -213,13 +215,12 @@ export async function sendCard(
 		await ctx.reply({ content: copy.noChart, ephemeral: true });
 		return;
 	}
-	const store = ctx.service<KvStore>("kv");
 	const input = cardCacheInput({
 		kind: cardCacheKind(kind),
 		userId: ctx.userId,
 		saveRevision: saveIdentity(got.save.saveInfo),
 		locale,
-		epoch: await getCardEpoch(store, ctx.userId),
+		epoch,
 		count: nnum,
 		notes,
 		tagOn,
@@ -352,7 +353,7 @@ async function paintFreshCard(
 		withTimeout(
 			prep.ctx.render(id, built.data, {
 				encoding: POSTED_IMAGE,
-				alternates: [CARD_DISPLAY],
+				...(durable ? { alternates: [CARD_DISPLAY] } : {}),
 				...heights,
 				signal: AbortSignal.timeout(RENDER_TIMEOUT_MS),
 				badge: isCloudSyncToken(prep.save.session),
@@ -464,11 +465,10 @@ async function buildCardData(prep: Prep): Promise<Built | string> {
 		};
 	}
 	// hisb30: the update card (score history by save date)
-	const [snaps, token] = await Promise.all([
+	const [snaps, history] = await Promise.all([
 		loadHisb30Snaps(ctx.db, ctx.userId),
-		getToken(rt, ctx.userId),
+		loadSaveHistory(rt, ctx.db, save.session || ""),
 	]);
-	const history = await loadSaveHistory(rt, ctx.db, token || "");
 	const data = await buildUpdateCard(rt, save, catalog, history, notes, snaps, {
 		locale,
 	});

@@ -1,5 +1,6 @@
 import { isIP } from "node:net";
 import { logger } from "../../../src/logger.ts";
+import { cloudSyncHost } from "./cloud-sync.ts";
 import { TAPAPI_SAVE_TIMEOUT_MS, tapFetch, tapRemainMs } from "./tapapi.ts";
 
 export const SAVE_URL_REFUSED = "存档地址不受信任";
@@ -46,7 +47,11 @@ export function checkSaveUrl(
 	if (host === "localhost" || host.endsWith(".localhost"))
 		return { ok: false, reason: "localhost" };
 	if (!DNS_NAME.test(host)) return { ok: false, reason: "not a host name" };
-	if (allow.length && !allow.some((s) => host === s || host.endsWith(`.${s}`)))
+	if (
+		allow.length &&
+		!allow.some((s) => host === s || host.endsWith(`.${s}`)) &&
+		host !== cloudSyncHost()
+	)
 		return { ok: false, reason: "not allowed", host };
 	return { ok: true, url, host };
 }

@@ -13,10 +13,12 @@ import { isStaleTmp } from "./disk-budget.ts";
 import { evictOldest } from "./lru.ts";
 
 const cacheDir = "/tmp/phi-web-ill-blur";
-/** Blurred backgrounds are 5–9 MB: 24 files is ~220 MB of /tmp */
-const BLUR_CACHE_FILES = 24;
+/** Blurred backgrounds are ~25 KB JPEGs (450×450); 64 files is ~1.6 MB of /tmp */
+const BLUR_CACHE_FILES = 64;
+const BLUR_SIZE = 450;
 /** A hit bumps the mtime at most this often: the render's asset cache keys on mtime */
 const BLUR_TOUCH_MS = 60 * 60_000;
+const blurInflight = new Map<string, Promise<string>>();
 
 export function markBlurUsed(path: string, now = Date.now()): boolean {
 	try {
@@ -42,7 +44,7 @@ export function pruneBlurCache(
 			} catch {}
 			continue;
 		}
-		if (!name.endsWith(".png")) continue;
+		if (!/\.(?:png|jpe?g|webp)$/i.test(name)) continue;
 		try {
 			files.push({ path, at: stat(path).mtimeMs });
 		} catch {}
@@ -70,27 +72,47 @@ async function blurredFile(src: string, fallbackSigma = 10): Promise<string> {
 	mkdirp(cacheDir);
 	const st = stat(file);
 	const key = createHash("sha1")
-		.update(`${file}:${st.mtimeMs}:${st.size}:${sigma}:cover`)
+		.update(`${file}:${st.mtimeMs}:${st.size}:${sigma}:cover:v2-450-jpg`)
 		.digest("hex");
-	const out = `${cacheDir}/${key}.png`;
+	const out = `${cacheDir}/${key}.jpg`;
 	if (exists(out)) {
 		markBlurUsed(out);
 		return out;
 	}
-	// Written aside and renamed, so a concurrent render never reads half a PNG
-	const tmp = `${out}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-	await sharp(file)
-		.rotate()
-		.resize({ width: 1800, height: 1800, fit: "cover" })
-		.blur(sigma)
-		.modulate({ brightness: 0.62 })
-		.png({ compressionLevel: 1 })
-		.toFile(tmp);
-	rename(tmp, out);
-	try {
-		pruneBlurCache();
-	} catch {}
-	return out;
+	const pending = blurInflight.get(out);
+	if (pending) return pending;
+	const job = (async () => {
+		// Written aside and renamed, so a concurrent render never reads half a file
+		const tmp = `${out}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+		try {
+			const base = sharp(file)
+				.rotate()
+				.resize({ width: BLUR_SIZE, height: BLUR_SIZE, fit: "cover" })
+				.blur(Math.max(0.3, sigma / 4))
+				.modulate({ brightness: 0.62 });
+			const [, luma] = await Promise.all([
+				base.clone().jpeg({ quality: 82 }).toFile(tmp),
+				sampleLumaFrom(base.clone()),
+			]);
+			rename(tmp, out);
+			lumaCache.delete(out);
+			lumaCache.set(out, Promise.resolve(luma));
+			evictOldest(lumaCache, LUMA_CACHE_MAX);
+		} catch (err) {
+			try {
+				remove(tmp);
+			} catch {}
+			throw err;
+		}
+		try {
+			pruneBlurCache();
+		} catch {}
+		return out;
+	})().finally(() => {
+		if (blurInflight.get(out) === job) blurInflight.delete(out);
+	});
+	blurInflight.set(out, job);
+	return job;
 }
 
 export async function blurCardBackgrounds(html: string): Promise<string> {
@@ -169,10 +191,10 @@ function bandMedian(
 	return (values[Math.floor(values.length / 2)] ?? 64) / 255;
 }
 
-/** Median luma of the top and bottom 12%, from one small resize instead of two full decodes */
-export async function sampleLuma(file: string): Promise<Luma> {
-	const { data, info } = await sharp(file)
-		.rotate()
+async function sampleLumaFrom(
+	pipeline: ReturnType<typeof sharp>,
+): Promise<Luma> {
+	const { data, info } = await pipeline
 		.resize(SAMPLE_W, SAMPLE_H, { fit: "fill" })
 		.removeAlpha()
 		.raw()
@@ -187,6 +209,11 @@ export async function sampleLuma(file: string): Promise<Luma> {
 			BAND_ROWS,
 		),
 	};
+}
+
+/** Median luma of the top and bottom 12%, from one small resize instead of two full decodes */
+export function sampleLuma(file: string): Promise<Luma> {
+	return sampleLumaFrom(sharp(file).rotate());
 }
 
 /** Blur cache paths are content-hashed, so the path is the version */

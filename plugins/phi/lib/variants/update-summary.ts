@@ -1,10 +1,23 @@
 import { fill, type PhiLocale } from "../card-i18n.ts";
 import { fCompute } from "../fcompute.ts";
 import { getInfo } from "../get-info.ts";
-import type { UpdateBox, UpdateTile } from "../history.ts";
+import type { UpdateTile } from "../history.ts";
 import { escapeHtml } from "../html.ts";
 import { fitEm, fitFontPx, splitTwoLines, textEm } from "../text-fit.ts";
+import {
+	decodeHtmlEntities as decodeHtml,
+	ellipsizePx as ellipsize,
+	fmtScore7,
+	LEVELS,
+	type LinePt,
+	extractLinePoints as linePoints,
+	optNum as num,
+	regroupBoxes,
+	snapChartMap as snapCharts,
+} from "./shared.ts";
 import type { CardData, CardVariant, VariantContext } from "./types.ts";
+
+export { type LinePt, linePoints };
 
 const COPY = {
 	en: {
@@ -202,7 +215,6 @@ const SYNC_BARS = 30;
 const BAR_W = 12;
 const PHI_TITLES = 2;
 const PHI_TITLE_W = 131;
-const LEVELS = new Set(["EZ", "HD", "IN", "AT", "LEGACY"]);
 
 export type FitText = { px: number; lines: string[] };
 export type Chip = { rank: string; cls: string; level: string };
@@ -228,30 +240,6 @@ function fmtTime(t: unknown, format: string) {
 	const n = num(t);
 	if (n == null || !Number.isFinite(new Date(n).getTime())) return "";
 	return fCompute.formatDate(n, format);
-}
-
-function num(v: unknown): number | undefined {
-	if (v == null || v === "") return undefined;
-	const n = Number(v);
-	return Number.isFinite(n) ? n : undefined;
-}
-
-function decodeHtml(raw: string) {
-	return raw
-		.replace(/&lt;/g, "<")
-		.replace(/&gt;/g, ">")
-		.replace(/&quot;/g, '"')
-		.replace(/&#39;/g, "'")
-		.replace(/&#(\d+);/g, (_m, d: string) => String.fromCharCode(Number(d)))
-		.replace(/&amp;/g, "&");
-}
-
-function ellipsize(text: string, widthPx: number, px: number) {
-	if (textEm(text) * px <= widthPx) return text;
-	const chars = [...text];
-	while (chars.length && textEm(`${chars.join("").trimEnd()}…`) * px > widthPx)
-		chars.pop();
-	return `${chars.join("").trimEnd()}…`;
 }
 
 const CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef]/;
@@ -475,29 +463,14 @@ function fmtRks(v: number | undefined) {
 }
 
 export function fmtScore(score: number | undefined) {
-	if (score == null) return "—";
-	return String(Math.max(0, Math.round(score))).padStart(7, "0");
+	return score == null ? "—" : fmtScore7(score);
 }
 
 type Group = { date: string; total: number; tiles: UpdateTile[] };
 
 // A box with `date` opens a group
 export function regroup(boxLine: unknown): Group[] {
-	const groups: Group[] = [];
-	if (!Array.isArray(boxLine)) return groups;
-	for (const line of boxLine) {
-		if (!Array.isArray(line)) continue;
-		for (const box of line as UpdateBox[]) {
-			if (!box || typeof box !== "object") continue;
-			if (box.date || !groups.length)
-				groups.push({ date: String(box.date || ""), total: 0, tiles: [] });
-			const g = groups[groups.length - 1]!;
-			for (const tile of box.song || []) if (tile) g.tiles.push(tile);
-			if (num(box.update_num)) g.total = Number(box.update_num);
-		}
-	}
-	for (const g of groups) g.total = Math.max(g.total, g.tiles.length);
-	return groups;
+	return regroupBoxes<UpdateTile>(boxLine);
 }
 
 export function groupByDay(groups: Group[]) {
@@ -599,28 +572,6 @@ export function parseStamp(s: unknown): number | undefined {
 		Number(m[6] ?? 0),
 	);
 	return Number.isFinite(t) ? t : undefined;
-}
-
-export type LinePt = { x: number; y: number };
-
-export function linePoints(segs: unknown): LinePt[] {
-	const pts: LinePt[] = [];
-	if (!Array.isArray(segs)) return pts;
-	for (const seg of segs) {
-		if (!Array.isArray(seg) || seg.length < 4) continue;
-		const [x1, y1, x2, y2] = seg.map(Number) as [
-			number,
-			number,
-			number,
-			number,
-		];
-		if (![x1, y1, x2, y2].every(Number.isFinite)) continue;
-		const last = pts[pts.length - 1];
-		if (!last || Math.abs(last.x - x1) > 1e-6 || Math.abs(last.y - y1) > 1e-6)
-			pts.push({ x: x1, y: y1 });
-		pts.push({ x: x2, y: y2 });
-	}
-	return pts;
 }
 
 function pctValue(y: number, range: unknown) {
@@ -738,14 +689,6 @@ export function syncBars(totals: number[], w = SPARK_W, h = SPARK_H) {
 		return `<path d="M${f(x + slant)} ${f(top)} L${f(x + bw)} ${f(top)} L${f(x + bw - slant)} ${base} L${f(x)} ${base} Z" fill="#62d2ff" fill-opacity="${last ? 1 : 0.45}"/>`;
 	});
 	return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><path d="M0 ${base + 0.5} L${w} ${base + 0.5}" stroke="#ffffff" stroke-opacity="0.12" stroke-width="1"/>${bars.join("")}</svg>`;
-}
-
-function snapCharts(s: Snap) {
-	const out = new Map<string, { id: string; rank: string }>();
-	for (const c of [...(s.phi || []), ...(s.b27 || [])]) {
-		if (c?.id) out.set(`${c.id}|${c.rank}`, c);
-	}
-	return out;
 }
 
 export type MoveRow = { title: FitText; ill: string; chip: Chip };

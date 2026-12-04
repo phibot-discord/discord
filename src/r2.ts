@@ -1,5 +1,5 @@
 import { evictOldest, evictToBudget } from "../plugins/phi/lib/lru.ts";
-import { cfFetch } from "./cf-fetch.ts";
+import { cfFail, cfFetch } from "./cf-fetch.ts";
 import { logger } from "./logger.ts";
 import {
 	parseS3List,
@@ -185,6 +185,7 @@ async function readPublic(
 	if (!url) return;
 	const res = await cfFetch(url);
 	if (res.ok) return Buffer.from(await res.arrayBuffer());
+	await res.body?.cancel().catch(() => undefined);
 	if (res.status === 404) return false;
 	recordR2Error();
 	logger.warn(`r2 public ${res.status} ${key}`);
@@ -199,6 +200,7 @@ async function readApi(
 	const req = objectRequest(cfg, "GET", key);
 	const res = await cfFetch(req.url, { headers: req.headers });
 	if (res.ok) return Buffer.from(await res.arrayBuffer());
+	await res.body?.cancel().catch(() => undefined);
 	if (res.status === 404) return false;
 	recordR2Error();
 	logger.warn(`r2 get ${res.status} ${key}`);
@@ -218,7 +220,6 @@ async function loadR2Object(key: string): Promise<Buffer | false | undefined> {
 			if (Buffer.isBuffer(pub) || pub === false) return pub;
 		} catch (err) {
 			recordR2Error();
-			// Requests already in flight all fail together; report the outage once
 			if (Date.now() >= publicBrokenUntil) {
 				logger.warn(
 					`r2 public paused ${PUBLIC_RETRY_MS / 1000}s: ${err instanceof Error ? err.message : err}`,
@@ -239,8 +240,6 @@ async function openStream(
 	url: string,
 	headers?: Record<string, string>,
 ): Promise<R2Stream | false | undefined> {
-	// fetch inflates a compressed body, so its Content-Length would be the wrong
-	// size: ask for the bytes as stored, and drop the length if they still come encoded
 	const res = await cfFetch(url, {
 		headers: { ...headers, "Accept-Encoding": "identity" },
 		stream: true,
@@ -266,10 +265,6 @@ async function openStream(
 	return undefined;
 }
 
-/**
- * Large objects (Phira packs): the body is piped to the client instead of being
- * buffered, so a response is not held to the 4.5 MB function body limit
- */
 export async function streamR2Object(
 	key: string,
 ): Promise<R2Stream | undefined> {
@@ -336,9 +331,7 @@ export async function putR2Object(
 	extra: {
 		contentDisposition?: string;
 		cache?: CacheMode;
-		/** Best-effort cache write: no backoff on 429/5xx */
 		background?: boolean;
-		/** Another bucket, such as r2CacheConfig()'s */
 		cfg?: R2Config;
 	} = {},
 ): Promise<void> {
@@ -361,40 +354,10 @@ export async function putR2Object(
 		body,
 		background: extra.background,
 	});
-	if (!res.ok) {
-		const text = await res.text().catch(() => "");
-		throw new Error(`R2 PUT ${k} failed: ${res.status} ${text}`.slice(0, 500));
-	}
+	if (!res.ok) await cfFail(res, `R2 PUT ${k}`);
+	await res.body?.cancel().catch(() => undefined);
 	missing.delete(k);
 	if (extra.cache !== "no-store") remember(k, body);
-}
-
-/** Every key under `prefix`, through the API: the public domain cannot list */
-export async function listR2Keys(
-	prefix: string,
-	cfg = r2Config(),
-): Promise<string[]> {
-	if (!r2WriteReady(cfg)) throw new Error("R2 write is not configured");
-	const keys: string[] = [];
-	let cursor: string | undefined;
-	for (;;) {
-		const req = listRequest(cfg, prefix, cursor);
-		const res = await cfFetch(req.url, { headers: req.headers });
-		if (!res.ok) throw new Error(`R2 list ${prefix} failed: ${res.status}`);
-		const body = (
-			cfg.s3 ? parseS3List(await res.text()) : await res.json()
-		) as {
-			result?: { key?: unknown }[];
-			result_info?: { cursor?: unknown; is_truncated?: unknown };
-		};
-		for (const row of body.result ?? []) {
-			if (typeof row.key === "string") keys.push(row.key);
-		}
-		const next = body.result_info?.cursor;
-		if (body.result_info?.is_truncated !== true || typeof next !== "string")
-			return keys;
-		cursor = next;
-	}
 }
 
 export type R2Listed = { key: string; size: number; etag: string };
@@ -409,7 +372,10 @@ export async function listR2Objects(
 	for (;;) {
 		const req = listRequest(cfg, prefix, cursor);
 		const res = await cfFetch(req.url, { headers: req.headers });
-		if (!res.ok) throw new Error(`R2 list ${prefix} failed: ${res.status}`);
+		if (!res.ok) {
+			await res.body?.cancel().catch(() => undefined);
+			throw new Error(`R2 list ${prefix} failed: ${res.status}`);
+		}
 		const body = (
 			cfg.s3 ? parseS3List(await res.text()) : await res.json()
 		) as {
@@ -431,6 +397,14 @@ export async function listR2Objects(
 	}
 }
 
+/** Every key under `prefix`, through the API: the public domain cannot list */
+export async function listR2Keys(
+	prefix: string,
+	cfg = r2Config(),
+): Promise<string[]> {
+	return (await listR2Objects(prefix, cfg)).map((r) => r.key);
+}
+
 export async function deleteR2Object(
 	key: string,
 	cfg = r2Config(),
@@ -441,6 +415,7 @@ export async function deleteR2Object(
 		method: "DELETE",
 		headers: req.headers,
 	});
+	await res.body?.cancel().catch(() => undefined);
 	if (!res.ok && res.status !== 404) {
 		throw new Error(`R2 DELETE ${key} failed: ${res.status}`);
 	}

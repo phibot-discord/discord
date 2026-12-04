@@ -36,12 +36,10 @@ const BUNDLED = "bundled";
 
 export type InfoSyncState = {
 	commit?: string;
-	/** Files ill-sync still has to copy: a count, or (older Workers) the list itself */
 	pending?: number | unknown[];
 	phigros?: string;
 	phigrosVerNum?: number;
 	levelsSha?: string;
-	/** sha of R2 `info/aliases.json`, written by the same cron */
 	aliasesSha?: string;
 };
 
@@ -51,9 +49,7 @@ export type HydrateResult = {
 	phigrosVerNum?: number;
 	levelsSha?: string;
 	aliasesSha?: string;
-	/** Info files this call mounted; empty when the mounted set was already current */
 	mounted: string[];
-	/** `mounted` came straight from R2 rather than the /tmp cache */
 	fresh: boolean;
 };
 
@@ -65,32 +61,25 @@ type HydrateOpts = {
 	cacheRoot: string;
 	files?: readonly string[];
 	prefix?: string;
+	/** Optional gate awaited before fetching an individual info file (e.g. KV read before notesInfo.json) */
+	beforeDownload?: (name: string) => Promise<void>;
 };
 
 let gitRevision = BUNDLED;
-/** `levelsSha` from `_sync/info.json` */
 let syncLevelsSha: string | undefined;
-/** sha of the KV `phi:infoFile` csv mounted over info.csv, if any */
 let kvLevelsSha: string | undefined;
-/** KV csv sha the mounted notesInfo.json is at least as new as */
 let notesSha: string | undefined;
 let syncAliasesSha: string | undefined;
-/** Which cached info set is in the VFS, so an unchanged sync state does not re-read /tmp */
 let mountedFor: string | undefined;
 let initedCommit: string | undefined;
 let initedLevels: string | undefined;
 let checkedAt = 0;
 let inflight: Promise<void> | undefined;
-/**
- * A revision with missing info files: arrived files wait while the last complete set stays in use
- * After MAX_INFO_TRIES they're mounted as partial; the missing ones keep retrying
- */
 let staged:
 	| {
 			key: string;
 			got: Map<string, Buffer>;
 			tries: number;
-			/** Files mounted when the check gave up; the rest still hold the older copy */
 			partial?: Set<string>;
 	  }
 	| undefined;
@@ -98,13 +87,11 @@ const MAX_INFO_TRIES = 5;
 const PARTIAL_RETRY_EVERY = 10;
 const PARTIAL = "+partial";
 
-/** Revision of the mounted info files; moves before `getInfo` re-parses them */
 export function catalogRevision(): string {
 	const levels = kvLevelsSha ?? syncLevelsSha;
 	return levels ? `${gitRevision}:${levels}` : gitRevision;
 }
 
-/** Revision getInfo holds; key anything built from getInfo on this */
 export function loadedCatalogRevision(): string {
 	return initedCommit ?? catalogRevision();
 }
@@ -113,14 +100,12 @@ export function loadedLevelsRevision(): string {
 	return initedLevels ?? "";
 }
 
-/** Approved-alias snapshot sha from the last `_sync/info.json` read; undefined until ill-sync writes one */
 export function aliasesSha(): string | undefined {
 	return syncAliasesSha;
 }
 
 const reloadListeners = new Set<() => void>();
 
-/** Runs after `getInfo` re-parses a newer catalog (the Discord bot re-indexes song aliases) */
 export function onCatalogReload(fn: () => void): void {
 	reloadListeners.add(fn);
 }
@@ -151,7 +136,6 @@ function applyRevision(
 ): HydrateResult {
 	gitRevision = state.commit || BUNDLED;
 	if (state.levelsSha) syncLevelsSha = state.levelsSha;
-	// A remount replaced the KV overlays; refresh() puts them back
 	if (mounted.includes("info.csv")) kvLevelsSha = undefined;
 	if (mounted.includes("notesInfo.json")) notesSha = undefined;
 	return {
@@ -165,7 +149,6 @@ function applyRevision(
 	};
 }
 
-/** ill-sync has copied every file for `commit` */
 export function syncReady(state: InfoSyncState | undefined): boolean {
 	if (!state?.commit) return false;
 	const pending = state.pending;
@@ -189,7 +172,6 @@ export function applyLevelsCsv(
 	kvLevelsSha = cache.sha;
 }
 
-/** Note counts for the unpacker's csv. The bundled notesInfo predates those songs */
 export function applyNotesInfo(
 	assets: string,
 	buf: Buffer,
@@ -263,7 +245,6 @@ export async function hydrateSongInfo(
 	const files = opts.files ?? INFO_FILES;
 	const prefix = (opts.prefix ?? "info").replace(/\/+$/, "");
 	const state = parseState(await opts.getObject(INFO_STATE_KEY));
-	// Alias sync does not wait for `pending`; an unreadable state keeps the last sha
 	if (state) {
 		syncAliasesSha =
 			typeof state.aliasesSha === "string" && state.aliasesSha
@@ -306,7 +287,6 @@ export async function hydrateSongInfo(
 	const partialKey = `${key}${PARTIAL}`;
 	if (staged?.key !== key) staged = { key, got: new Map(), tries: 0 };
 	const batch = staged;
-	// Something remounted the last complete set over the partial one: mount it again
 	if (batch.partial && mountedFor !== partialKey) batch.partial = undefined;
 	batch.tries += 1;
 	const fetched = new Set<string>();
@@ -315,6 +295,7 @@ export async function hydrateSongInfo(
 			files
 				.filter((name) => !batch.got.has(name))
 				.map(async (name) => {
+					if (opts.beforeDownload) await opts.beforeDownload(name);
 					const buf = await opts.getObject(prefix ? `${prefix}/${name}` : name);
 					if (!buf?.byteLength) return;
 					batch.got.set(name, buf);
@@ -336,7 +317,6 @@ export async function hydrateSongInfo(
 		if (cached && mounted) return applyRevision(cached, mounted);
 		return applyRevision({ commit: gitRevision });
 	}
-	// Only files this process has not mounted for this revision yet
 	const toMount = files.filter(
 		(name) => batch.got.has(name) && !batch.partial?.has(name),
 	);
@@ -344,8 +324,6 @@ export async function hydrateSongInfo(
 		const buf = batch.got.get(name);
 		if (buf) mountInfoFile(opts.assetsDir, name, buf);
 	}
-	// `fresh` vouches for every mounted file being this check's download (see
-	// applyKvLevels); one fetched on an earlier check may predate the KV csv
 	const fresh = toMount.every((name) => fetched.has(name));
 	if (missing.length) {
 		logger.warn(
@@ -353,7 +331,6 @@ export async function hydrateSongInfo(
 		);
 		batch.partial = new Set(toMount);
 		mountedFor = partialKey;
-		// Labelled apart so the files that arrive later move the revision and get re-parsed
 		return applyRevision(
 			{ ...ready, commit: ready.commit + PARTIAL },
 			toMount,
@@ -393,7 +370,6 @@ async function readKvInfoFile(): Promise<InfoFileCache | undefined> {
 	}
 }
 
-/** Mount the KV csv and its notesInfo.json (~1.7 MB each), fetched only when the csv sha moves or a remount dropped them */
 export async function applyKvLevels(
 	cache: InfoFileCache,
 	hydrated: Pick<HydrateResult, "mounted" | "fresh"> | undefined,
@@ -408,8 +384,6 @@ export async function applyKvLevels(
 	try {
 		if (cache.sha !== kvLevelsSha) applyLevelsCsv(assets, cache, cacheRoot);
 		if (hydrated?.fresh && hydrated.mounted.includes("notesInfo.json")) {
-			// refresh() read KV before this download, and the unpacker uploads
-			// notesInfo.json to R2 before it writes KV, so this copy is current
 			notesSha = cache.sha;
 			return;
 		}
@@ -420,6 +394,7 @@ export async function applyKvLevels(
 				? () =>
 						fetchR2Object("info/notesInfo.json", {
 							cache: "no-store",
+							negative: false,
 						})
 				: undefined);
 		if (!getNotes) return;
@@ -438,15 +413,19 @@ async function refresh(): Promise<void> {
 	const now = Date.now();
 	const skipRemote = initedCommit != null && now - checkedAt < CHECK_MS;
 	if (!skipRemote) {
-		// KV first: a notesInfo.json downloaded after this read is at least as new as its csv
-		const kv = await readKvInfoFile();
+		// Overlap KV with `_sync/info.json` and non-notes downloads; still gate `notesInfo.json` on `kvJob`
+		const kvJob = readKvInfoFile();
 		let hydrated: HydrateResult | undefined;
+		let hydrateOk = true;
 		if (r2Ready()) {
 			try {
 				const result = await hydrateSongInfo({
 					getObject: (key) => fetchR2Object(key, infoFetchOpts(key)),
 					assetsDir: assetsDir(),
 					cacheRoot: CACHE_ROOT,
+					beforeDownload: async (name) => {
+						if (name === "notesInfo.json") await kvJob;
+					},
 				});
 				if (result.phigros || result.phigrosVerNum != null) {
 					applyPhiVersion({
@@ -462,18 +441,19 @@ async function refresh(): Promise<void> {
 				}
 				hydrated = result;
 			} catch (err) {
+				hydrateOk = false;
 				logger.warn(
 					`info hydrate skipped: ${err instanceof Error ? err.message : err}`,
 				);
 			}
 		}
+		const kv = await kvJob;
 		if (kv) await applyKvLevels(kv, hydrated);
-		checkedAt = now;
+		if (hydrateOk) checkedAt = now;
 	}
 	await reloadCatalog();
 }
 
-/** Re-parse the mounted info files into `getInfo` when they moved past what it holds */
 export async function reloadCatalog(assets = assetsDir()): Promise<boolean> {
 	const rev = catalogRevision();
 	const levels = kvLevelsSha ?? syncLevelsSha;

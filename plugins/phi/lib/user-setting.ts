@@ -1,4 +1,4 @@
-import { cardCopy, type PhiLocale } from "./card-i18n.ts";
+import type { PhiLocale } from "./card-i18n.ts";
 import {
 	CARD_STYLES,
 	DEFAULT_CARD_STYLE,
@@ -11,118 +11,55 @@ import {
 	type UserNotes,
 } from "./notes.ts";
 
-type Option = {
-	value: string;
-	title: string;
-	description: string;
-	selected: boolean;
-};
-type Item = {
-	key: string;
-	title: string;
-	description: string;
-	currentTitle: string;
-	options: Option[];
-};
-type Choices = Record<string, { title: string; description: string }>;
+/** `[n]` index → value */
+export const SETTING_VALUES = {
+	avgkind: ["all", "top", "rank", "none"],
+	avgcolor: ["red", "gold", "blue", "green"],
+	rankscope: ["all", "band", "both"],
+	rankshow: ["place", "percent"],
+} as const;
 
-function item(
-	key: string,
-	title: string,
-	description: string,
-	current: string,
-	options: Choices,
-): Item {
-	return {
-		key,
-		title,
-		description,
-		currentTitle: options[current]?.title || current,
-		options: Object.entries(options).map(([value, o]) => ({
-			value,
-			title: o.title,
-			description: o.description,
-			selected: value === current,
-		})),
-	};
-}
-
-/**
- * Settings the WebUI added after card-i18n's settings copy was written (peer modes,
- * rank scope, layouts…). Bot only: the WebUI has its own settings page
- */
 const COPY = {
 	en: {
-		avgKind: {
-			all: {
-				title: "[0] Average",
-				description: "Average accuracy of players near your RKS.",
-			},
-			top: {
-				title: "[1] Top %",
-				description: "Your top percentage among players near your RKS.",
-			},
-			rank: {
-				title: "[2] Rank",
-				description: "Your estimated place among phib19.top records.",
-			},
-			none: {
-				title: "[3] Off",
-				description: "No comparison badge on the chart rows.",
-			},
+		title: "Settings",
+		lang: "Language",
+		langOpt: { en: "English", zh: "中文", ja: "日本語" },
+		theme: "Theme",
+		themeOpt: { default: "Default", star: "Starlight" },
+		avgKind: "Peer badge",
+		avgKindOpt: {
+			all: "[0] Average",
+			top: "[1] Top %",
+			rank: "[2] Rank",
+			none: "[3] Off",
 		},
-		rankScopeTitle: "Ranked among",
-		rankScopeDesc:
-			"For the Rank comparison: who a chart's place is counted among.",
-		rankScope: {
-			all: {
-				title: "[0] All records",
-				description: "Your place among every phib19.top record of the chart.",
-			},
-			band: {
-				title: "[1] ±0.05 RKS",
-				description:
-					"Your place among players whose RKS is within about 0.05 of yours.",
-			},
-			both: {
-				title: "[2] Both",
-				description:
-					"Two lines per chart: all records, then players within about 0.05 RKS.",
-			},
+		avgColor: "Badge color",
+		avgColorOpt: {
+			red: "[0] Red",
+			gold: "[1] Gold",
+			blue: "[2] Blue",
+			green: "[3] Green",
 		},
-		rankShowTitle: "±0.05 badge shows",
-		rankShowDesc: "What the ±0.05 RKS rank badge displays.",
-		rankShow: {
-			place: {
-				title: "[0] #Place / players",
-				description: "Your place among players near your RKS, e.g. #12 / 400.",
-			},
-			percent: {
-				title: "[1] Top %",
-				description:
-					"Your top percentage among players near your RKS, e.g. Top 3.0%.",
-			},
+		rankScope: "Ranked among",
+		rankScopeOpt: {
+			all: "[0] All records",
+			band: "[1] ±0.05 RKS",
+			both: "[2] Both",
 		},
-		peerWaitTitle: "Slow lookups",
-		peerWaitDesc:
-			"When phib19.top is slow, wait up to about a minute instead of drawing the card after 2.5 s with some badges missing.",
-		peerWait: {
-			true: {
-				title: "[0] Wait for every badge",
-				description: "Slower, but complete.",
-			},
-			false: {
-				title: "[1] Don't wait",
-				description: "Draw on time; late badges are left out.",
-			},
-		},
-		statsTitle: "Clear / FC / AP counts",
-		statsDesc: "The counts in the top right of B30 / x30 / fc30 / ct30 cards.",
-		backgroundTitle: "Background",
-		backgroundDesc: "Set with `value:<song name>`; `0` goes back to random.",
+		rankShow: "±0.05 badge shows",
+		rankShowOpt: { place: "[0] #Place / players", percent: "[1] Top %" },
+		peerWait: "Slow lookups",
+		peerWaitOpt: { true: "[0] Wait for every badge", false: "[1] Don't wait" },
+		api: "External lookups",
+		analysis: "B30 analysis",
+		stddevExcludeP3: "Exclude P3 from SD",
+		tag: "Tag profile",
+		stats: "Clear / FC / AP counts",
+		on: "[0] On",
+		off: "[1] Off",
+		background: "Background",
 		backgroundRandom: "[0] Random",
-		layoutTitle: "Layouts",
-		layoutDesc: "Saved layout per card. Change with `/phi layout`.",
+		layout: "Layouts",
 		kinds: {
 			b30: "B30",
 			x30: "x30",
@@ -140,64 +77,45 @@ const COPY = {
 		},
 	},
 	zh: {
-		avgKind: {
-			all: { title: "[0]平均", description: "与你 RKS 相近玩家的平均准确率。" },
-			top: {
-				title: "[1]前百分比",
-				description: "你在 RKS 相近玩家中的前百分比。",
-			},
-			rank: {
-				title: "[2]排名",
-				description: "你在 phib19.top 记录中的估计名次。",
-			},
-			none: { title: "[3]关闭", description: "谱面行上不显示对比标记。" },
+		title: "设置",
+		lang: "语言",
+		langOpt: { en: "English", zh: "中文", ja: "日本語" },
+		theme: "主题",
+		themeOpt: { default: "默认", star: "星空" },
+		avgKind: "对比标记",
+		avgKindOpt: {
+			all: "[0]平均",
+			top: "[1]前百分比",
+			rank: "[2]排名",
+			none: "[3]关闭",
 		},
-		rankScopeTitle: "排名范围",
-		rankScopeDesc: "「排名」对比时，谱面名次在哪些玩家中计算。",
-		rankScope: {
-			all: {
-				title: "[0]全部记录",
-				description: "你在该谱面所有 phib19.top 记录中的名次。",
-			},
-			band: {
-				title: "[1]±0.05 RKS",
-				description: "只与 RKS 和你相差约 0.05 以内的玩家比较。",
-			},
-			both: {
-				title: "[2]两者",
-				description:
-					"每个谱面两行：全部记录，以及 RKS 相近（约 ±0.05）的玩家。",
-			},
+		avgColor: "标记颜色",
+		avgColorOpt: {
+			red: "[0]红",
+			gold: "[1]金",
+			blue: "[2]蓝",
+			green: "[3]绿",
 		},
-		rankShowTitle: "±0.05 标记显示",
-		rankShowDesc: "±0.05 RKS 排名标记显示的内容。",
-		rankShow: {
-			place: {
-				title: "[0]#名次 / 人数",
-				description: "你在 RKS 相近玩家中的名次，如 #12 / 400。",
-			},
-			percent: {
-				title: "[1]前百分比",
-				description: "你在 RKS 相近玩家中的前百分比，如 Top 3.0%。",
-			},
+		rankScope: "排名范围",
+		rankScopeOpt: {
+			all: "[0]全部记录",
+			band: "[1]±0.05 RKS",
+			both: "[2]两者",
 		},
-		peerWaitTitle: "查询较慢时",
-		peerWaitDesc:
-			"phib19.top 较慢时，最多等待约一分钟，而不是在 2.5 秒后缺少部分标记直接出图。",
-		peerWait: {
-			true: { title: "[0]等待全部标记", description: "较慢，但完整。" },
-			false: {
-				title: "[1]不等待",
-				description: "按时出图，迟到的标记不显示。",
-			},
-		},
-		statsTitle: "完成 / FC / AP 数量",
-		statsDesc: "B30 / x30 / fc30 / 越30 成绩图右上角的数量统计。",
-		backgroundTitle: "背景",
-		backgroundDesc: "用 `value:<曲名>` 设置；`0` 恢复随机。",
+		rankShow: "±0.05 标记显示",
+		rankShowOpt: { place: "[0]#名次 / 人数", percent: "[1]前百分比" },
+		peerWait: "查询较慢时",
+		peerWaitOpt: { true: "[0]等待全部标记", false: "[1]不等待" },
+		api: "外部接口",
+		analysis: "B30 分析",
+		stddevExcludeP3: "标准差排除 P3",
+		tag: "标签分析",
+		stats: "完成 / FC / AP 数量",
+		on: "[0]开",
+		off: "[1]关",
+		background: "背景",
 		backgroundRandom: "[0]随机",
-		layoutTitle: "版式",
-		layoutDesc: "每种成绩图保存的版式。用 `/phi layout` 修改。",
+		layout: "版式",
 		kinds: {
 			b30: "B30",
 			x30: "x30",
@@ -215,76 +133,45 @@ const COPY = {
 		},
 	},
 	ja: {
-		avgKind: {
-			all: {
-				title: "[0] 平均",
-				description: "あなたの RKS に近いプレイヤーの平均精度。",
-			},
-			top: {
-				title: "[1] 上位 %",
-				description: "あなたの RKS に近いプレイヤーの中での上位パーセント。",
-			},
-			rank: {
-				title: "[2] 順位",
-				description: "phib19.top の記録の中での推定順位。",
-			},
-			none: {
-				title: "[3] オフ",
-				description: "譜面の行に比較バッジを表示しません。",
-			},
+		title: "設定",
+		lang: "言語",
+		langOpt: { en: "English", zh: "中文", ja: "日本語" },
+		theme: "テーマ",
+		themeOpt: { default: "デフォルト", star: "星空" },
+		avgKind: "比較バッジ",
+		avgKindOpt: {
+			all: "[0] 平均",
+			top: "[1] 上位 %",
+			rank: "[2] 順位",
+			none: "[3] オフ",
 		},
-		rankScopeTitle: "順位の母集団",
-		rankScopeDesc: "順位の比較用: 譜面の順位を、誰の記録の中で数えるか。",
-		rankScope: {
-			all: {
-				title: "[0] 全記録",
-				description: "その譜面の phib19.top 全記録の中でのあなたの順位。",
-			},
-			band: {
-				title: "[1] ±0.05 RKS",
-				description:
-					"RKS があなたと約 0.05 以内のプレイヤーの中でのあなたの順位。",
-			},
-			both: {
-				title: "[2] 両方",
-				description:
-					"譜面ごとに 2 行: 全記録、続いて RKS が約 0.05 以内のプレイヤー。",
-			},
+		avgColor: "バッジの色",
+		avgColorOpt: {
+			red: "[0] 赤",
+			gold: "[1] 金",
+			blue: "[2] 青",
+			green: "[3] 緑",
 		},
-		rankShowTitle: "±0.05 バッジの表示",
-		rankShowDesc: "±0.05 RKS の順位バッジに表示する内容。",
-		rankShow: {
-			place: {
-				title: "[0] #順位 / 人数",
-				description: "RKS が近いプレイヤーの中での順位。例: #12 / 400。",
-			},
-			percent: {
-				title: "[1] 上位 %",
-				description:
-					"RKS が近いプレイヤーの中での上位パーセント。例: 上位 3.0%。",
-			},
+		rankScope: "順位の母集団",
+		rankScopeOpt: {
+			all: "[0] 全記録",
+			band: "[1] ±0.05 RKS",
+			both: "[2] 両方",
 		},
-		peerWaitTitle: "照会が遅いとき",
-		peerWaitDesc:
-			"phib19.top が遅いとき、2.5 秒でバッジが一部欠けたままカードを描画せず、最大 1 分ほど待ちます。",
-		peerWait: {
-			true: {
-				title: "[0] すべてのバッジを待つ",
-				description: "遅くなりますが、完全です。",
-			},
-			false: {
-				title: "[1] 待たない",
-				description: "時間どおりに描画し、遅れたバッジは省きます。",
-			},
-		},
-		statsTitle: "クリア / FC / AP の数",
-		statsDesc: "B30 / x30 / fc30 / ct30 カード右上の件数。",
-		backgroundTitle: "背景",
-		backgroundDesc: "`value:<曲名>` で設定。`0` でランダムに戻ります。",
+		rankShow: "±0.05 バッジの表示",
+		rankShowOpt: { place: "[0] #順位 / 人数", percent: "[1] 上位 %" },
+		peerWait: "照会が遅いとき",
+		peerWaitOpt: { true: "[0] すべてのバッジを待つ", false: "[1] 待たない" },
+		api: "外部照会",
+		analysis: "B30 分析",
+		stddevExcludeP3: "標準偏差から P3 を除外",
+		tag: "タグ分析",
+		stats: "クリア / FC / AP の数",
+		on: "[0] オン",
+		off: "[1] オフ",
+		background: "背景",
 		backgroundRandom: "[0] ランダム",
-		layoutTitle: "レイアウト",
-		layoutDesc:
-			"カードごとに保存されたレイアウト。`/phi layout` で変更できます。",
+		layout: "レイアウト",
 		kinds: {
 			b30: "B30",
 			x30: "x30",
@@ -301,151 +188,43 @@ const COPY = {
 			summary: "サマリー",
 		},
 	},
-} satisfies Record<PhiLocale, unknown>;
-
-export type SettingCopy = (typeof COPY)["en"];
-
-export function settingCopy(locale: PhiLocale): SettingCopy {
-	return COPY[locale] ?? COPY.en;
-}
-
-/** `[n]` index → value, in the order the settings card lists them */
-export const SETTING_VALUES = {
-	avgkind: ["all", "top", "rank", "none"],
-	avgcolor: ["red", "gold", "blue", "green"],
-	rankscope: ["all", "band", "both"],
-	rankshow: ["place", "percent"],
 } as const;
-
-export function userSettingCard(
-	notes: UserNotes,
-	locale: PhiLocale,
-	backgroundSong?: string,
-) {
-	const t = cardCopy(locale);
-	const c = settingCopy(locale);
-	const lang = notes.locale || locale;
-	const onOff = (on: boolean) => String(on);
-	const background: Choices = {
-		random: { title: c.backgroundRandom, description: "" },
-	};
-	if (backgroundSong)
-		background.chosen = { title: backgroundSong, description: "" };
-	const layouts = Object.keys(CARD_STYLES).map((kind) => {
-		const style = notes.cardStyle?.[kind as StyledKind] ?? DEFAULT_CARD_STYLE;
-		return {
-			value: kind,
-			title: `${c.kinds[kind as StyledKind]} · ${c.styles[style]}`,
-			description: "",
-			selected: style !== DEFAULT_CARD_STYLE,
-		};
-	});
-	return {
-		pageTitle: t.settingsTitle,
-		pageDescription: t.settingsDesc,
-		locale,
-		items: [
-			item("locale", t.langTitle, t.langDesc, lang, t.langOpt),
-			item(
-				"theme",
-				t.themeTitle,
-				t.themeDesc,
-				notes.theme || "default",
-				t.theme,
-			),
-			item(
-				"b30AvgKind",
-				t.avgKindTitle,
-				t.avgKindDesc,
-				b30AvgKindOf(notes),
-				c.avgKind,
-			),
-			item(
-				"b30AvgColor",
-				t.avgColorTitle,
-				t.avgColorDesc,
-				notes.b30AvgColor || "blue",
-				t.avgColor,
-			),
-			item(
-				"rankScope",
-				c.rankScopeTitle,
-				c.rankScopeDesc,
-				rankScopeOf(notes),
-				c.rankScope,
-			),
-			item(
-				"rankBandShow",
-				c.rankShowTitle,
-				c.rankShowDesc,
-				rankBandShowOf(notes),
-				c.rankShow,
-			),
-			item(
-				"peerWait",
-				c.peerWaitTitle,
-				c.peerWaitDesc,
-				onOff(notes.peerWait === true),
-				c.peerWait,
-			),
-			item(
-				"allowApiUsage",
-				t.apiTitle,
-				t.apiDesc,
-				onOff(notes.allowApiUsage !== false),
-				t.onOff,
-			),
-			item(
-				"showB30Analysis",
-				t.analysisSettingTitle,
-				t.analysisSettingDesc,
-				onOff(notes.showB30Analysis !== false),
-				t.onOff,
-			),
-			item(
-				"showTagAnalysis",
-				t.tagSettingTitle,
-				t.tagSettingDesc,
-				onOff(notes.showTagAnalysis !== false),
-				t.onOff,
-			),
-			item(
-				"showRecordStats",
-				c.statsTitle,
-				c.statsDesc,
-				onOff(notes.showRecordStats !== false),
-				t.onOff,
-			),
-			item(
-				"cardBackground",
-				c.backgroundTitle,
-				c.backgroundDesc,
-				backgroundSong ? "chosen" : "random",
-				background,
-			),
-			{
-				key: "cardStyle",
-				title: c.layoutTitle,
-				description: c.layoutDesc,
-				currentTitle:
-					layouts
-						.filter((l) => l.selected)
-						.map((l) => l.title)
-						.join(" · ") || c.styles.classic,
-				options: layouts,
-			},
-		],
-	};
-}
 
 export function userSettingText(
 	notes: UserNotes,
 	locale: PhiLocale,
 	backgroundSong?: string,
 ): string {
-	const card = userSettingCard(notes, locale, backgroundSong);
+	const c = COPY[locale] ?? COPY.en;
+	const lang = notes.locale || locale;
+	const theme = notes.theme || "default";
+	const onOff = (on: boolean) => (on ? c.on : c.off);
+	const layouts = (Object.keys(CARD_STYLES) as StyledKind[])
+		.map((kind) => {
+			const style = notes.cardStyle?.[kind] ?? DEFAULT_CARD_STYLE;
+			return style === DEFAULT_CARD_STYLE
+				? ""
+				: `${c.kinds[kind]} · ${c.styles[style]}`;
+		})
+		.filter(Boolean);
+	const rows: [string, string][] = [
+		[c.lang, c.langOpt[lang] ?? lang],
+		[c.theme, c.themeOpt[theme as keyof typeof c.themeOpt] ?? theme],
+		[c.avgKind, c.avgKindOpt[b30AvgKindOf(notes)]],
+		[c.avgColor, c.avgColorOpt[notes.b30AvgColor || "blue"]],
+		[c.rankScope, c.rankScopeOpt[rankScopeOf(notes)]],
+		[c.rankShow, c.rankShowOpt[rankBandShowOf(notes)]],
+		[c.peerWait, c.peerWaitOpt[notes.peerWait === true ? "true" : "false"]],
+		[c.api, onOff(notes.allowApiUsage !== false)],
+		[c.analysis, onOff(notes.showB30Analysis !== false)],
+		[c.stddevExcludeP3, onOff(notes.stddevExcludeP3 === true)],
+		[c.tag, onOff(notes.showTagAnalysis !== false)],
+		[c.stats, onOff(notes.showRecordStats !== false)],
+		[c.background, backgroundSong || c.backgroundRandom],
+		[c.layout, layouts.join(" · ") || c.styles.classic],
+	];
 	return [
-		`**${card.pageTitle}**`,
-		...card.items.map((it) => `${it.title}: **${it.currentTitle}**`),
+		`**${c.title}**`,
+		...rows.map(([label, val]) => `${label}: **${val}**`),
 	].join("\n");
 }

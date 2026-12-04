@@ -1,4 +1,13 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { type CardKind, isCardKind } from "../../src/card-kinds.ts";
+import { applyIllPaths, hydrateIlls } from "../../src/ill.ts";
 import { loadIllLevels } from "../../src/ill-levels.ts";
+import { logger } from "../../src/logger.ts";
+import { illDir, phiCssHref } from "../../src/paths.ts";
+import { r2Ready } from "../../src/r2.ts";
+import { PHI_FONT_FILES } from "../../src/render/fonts.ts";
+import { collectLocalAssetPaths } from "../../src/render/html.ts";
 import {
 	type ProgressSnap,
 	progressSnapHtml,
@@ -8,15 +17,6 @@ import {
 	type TargetsSnap,
 	targetsSnapHtml,
 } from "../../src/render/snapshot.ts";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { type CardKind, isCardKind } from "../../src/card-kinds.ts";
-import { applyIllPaths, hydrateIlls } from "../../src/ill.ts";
-import { logger } from "../../src/logger.ts";
-import { illDir, phiCssHref } from "../../src/paths.ts";
-import { r2Ready } from "../../src/r2.ts";
-import { PHI_FONT_FILES } from "../../src/render/fonts.ts";
-import { collectLocalAssetPaths } from "../../src/render/html.ts";
 import { type App, definePlugin, defineTemplate } from "../../src/sdk/index.ts";
 import { ensureSongInfo, onCatalogReload } from "../../src/song-info.ts";
 import { hydrateCss, readdir, stat } from "../../src/vfs.ts";
@@ -92,7 +92,6 @@ function screenshotTheme(theme: unknown) {
 async function setupPhi(app: App) {
 	const resources = app.config.paths.phiResources;
 	const fontDir = join(resources, "html/common/font");
-	await app.fonts.fromDir(fontDir, PHI_FONT_FILES);
 	hydrateCss(PHI_CSS);
 
 	if (!existsSync(join(illDir(), "illLow")) && !r2Ready()) {
@@ -100,11 +99,15 @@ async function setupPhi(app: App) {
 			"chart illustrations missing — run /admin phi downill (cards render without jackets until then)",
 		);
 	}
-	// Catalog: bundled files + live levels from KV (and R2 when configured); re-index aliases on change
-	await ensureSongInfo();
+	// Run independent startup I/O in parallel (fonts, catalog, KV aliases, per-level jackets)
+	const [, , extraNicks, initialLevels] = await Promise.all([
+		app.fonts.fromDir(fontDir, PHI_FONT_FILES),
+		ensureSongInfo(),
+		app.db.get(kvKey("nicklist")).catch(() => undefined),
+		loadIllLevels().catch(() => new Map<string, readonly string[]>()),
+	]);
 	const catalog = new Catalog(resources).load();
 	onCatalogReload(() => catalog.load());
-	const extraNicks = await app.db.get(kvKey("nicklist"));
 	if (extraNicks) {
 		try {
 			catalog.loadExtraNicks(
@@ -119,13 +122,16 @@ async function setupPhi(app: App) {
 	logger.ok(`phi catalog: ${catalog.size} songs`);
 	let runtime: PhiRuntime | undefined;
 	try {
-		const rt = await bootPhiRuntime(app);
+		const rt = await bootPhiRuntime(app, { loadInfo: false });
 		app.service("phi.runtime", rt);
 		runtime = rt;
-		const levels = () =>
-			loadIllLevels().then((map) => rt.getInfo.setIllLevels(map));
-		await levels();
-		onCatalogReload(() => void levels());
+		rt.getInfo.setIllLevels(initialLevels);
+		onCatalogReload(
+			() =>
+				void loadIllLevels()
+					.then((map) => rt.getInfo.setIllLevels(map))
+					.catch(() => undefined),
+		);
 	} catch (err) {
 		logger.error(
 			`phi runtime failed: ${err instanceof Error ? err.message : err}`,

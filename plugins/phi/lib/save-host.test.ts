@@ -10,7 +10,6 @@ import {
 	saveHostAllowlist,
 } from "./save-host.ts";
 import { setTapHttpForTest } from "./tapapi.ts";
-delete process.env.PHI_SAVE_HOSTS;
 
 afterEach(() => {
 	setTapHttpForTest();

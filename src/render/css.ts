@@ -42,14 +42,18 @@ function resolveCssPath(fromFile: string, spec: string): string {
 	return resolve(dirname(fromFile), spec);
 }
 
+const UNSUPPORTED_CSS_HINT =
+	/backdrop-filter|filter\s*:|writing-mode|perspective|rotate[3YXZ]|rotate3d|scaleY/i;
+
 export function stripUnsupportedCss(css: string) {
+	if (!UNSUPPORTED_CSS_HINT.test(css)) return css;
 	return css
 		.replace(/backdrop-filter\s*:[^;{}]+;?/gi, "")
-		.replace(/(?<![-a-z])filter\s*:[^;{}]+;?/gi, "")
+		.replace(/(?<![-a-z])filter\s*:\s*(?!drop-shadow\b)[^;{}]+;?/gi, "")
+		.replace(/writing-mode\s*:[^;{}]+;?/gi, "")
 		.replace(/transform\s*:[^;{}]*perspective[^;{}]*;?/gi, "transform: none;")
 		.replace(/transform\s*:[^;{}]*rotate[3YXZ][^;{}]*;?/gi, "transform: none;")
 		.replace(/transform\s*:[^;{}]*rotate3d[^;{}]*;?/gi, "transform: none;")
-		.replace(/transform\s*:[^;{}]*skew[^;{}]*;?/gi, "transform: none;")
 		.replace(/transform\s*:[^;{}]*scaleY[^;{}]*;?/gi, "transform: none;");
 }
 
@@ -69,20 +73,6 @@ export function collectRootVars(
 		}
 	}
 	return into;
-}
-
-export function resolveCssVars(css: string, vars: Map<string, string>): string {
-	let out = css;
-	for (let i = 0; i < 8; i++) {
-		const next = out.replace(
-			/var\(\s*(--[a-z0-9-]+)\s*(?:,\s*((?:[^()]+|\([^()]*\))*))?\)/gi,
-			(_m, name: string, fallback?: string) =>
-				vars.get(name) ?? fallback?.trim() ?? _m,
-		);
-		if (next === out) break;
-		out = next;
-	}
-	return out;
 }
 
 function hrefToPath(href: string, htmlDir: string): string {

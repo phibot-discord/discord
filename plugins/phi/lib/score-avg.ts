@@ -13,6 +13,7 @@ import {
 	fmtTopPercent,
 	LB_ROW_BUDGET_MS,
 	type AccRankRow as LbRankRow,
+	LeaderboardError,
 	peekRankRows,
 	placeUser,
 	type RankDim,
@@ -22,7 +23,7 @@ import {
 	rankKey,
 	rankRows,
 } from "./leaderboard.ts";
-import { evictOldest } from "./lru.ts";
+import { TtlLru } from "./lru.ts";
 import type { RankBandShow, RankScope } from "./notes.ts";
 
 export { apiSongId };
@@ -46,13 +47,9 @@ type AccRankMap = {
 	b30?: AccRankRow[];
 };
 
-/** Rank badge pieces ("rank" mode), next to the one-line `accAvg` text */
 export type AccRankBadge = {
-	/** Among all of the chart's records, or only those of players near the user's RKS */
 	scope: "all" | "band";
-	/** Population label before a band badge ("±0.05") */
 	tag?: string;
-	/** Only the place ("#12 / 400") or only the share ("Top 3.0%"); both when absent */
 	show?: RankBandShow;
 	pos: string;
 	of: string;
@@ -60,7 +57,6 @@ export type AccRankBadge = {
 	rank: number;
 	total: number;
 	percent: number;
-	/** Other records tied at #1 (AP only) */
 	tied: number;
 	ap: boolean;
 };
@@ -71,54 +67,39 @@ export type ScoreAvgSong = {
 	acc: number;
 	accAvg?: string | number;
 	accKind?: string;
-	/** The first rank badge (accRanks[0]) */
 	accRank?: AccRankBadge;
-	/** Every rank badge of the row, one line each: all records, then the RKS band */
 	accRanks?: AccRankBadge[];
 };
 
 type B19AvgOption = {
 	avgType?: string;
 	color?: string;
-	avgValue?: boolean;
-	/** "rank" mode keeps the user's answered rows here (one KV blob per `owner`) */
 	db?: Pick<Kv, "get" | "set">;
-	/** The user the rank rows are cached for */
 	owner?: string;
-	/** "rank" mode: among all records, players near the user's RKS, or both */
 	rankScope?: RankScope;
-	/** "rank" mode: what the ±0.05 badge shows (default the place) */
 	rankBandShow?: RankBandShow;
-	/** How long the card waits for phib19 (default LB_ROW_BUDGET_MS) */
 	budgetMs?: number;
 };
 
 export function rksAvgBand(comRks: number) {
 	const rks = Number.isFinite(comRks) ? comRks : 0;
-	return {
-		minRks: Math.max(0, Math.floor((rks - 0.05) / 0.05) * 0.05),
-		maxRks: Math.max(0, Math.floor((rks + 0.05) / 0.05) * 0.05),
-	};
+	const lo = Math.max(0, Math.floor((rks - 0.05) * 20 + 1e-9));
+	const hi = Math.max(0, Math.floor((rks + 0.05) * 20 + 1e-9));
+	return { minRks: lo / 20, maxRks: hi / 20 };
 }
 
-/** The RKS band of "±0.05" ranks (song card, B30 badges): rksAvgBand at 2 decimals */
 export function rankBand(comRks: number): RksBand {
-	const band = rksAvgBand(comRks);
-	return {
-		minRks: Math.round(band.minRks * 100) / 100,
-		maxRks: Math.round(band.maxRks * 100) / 100,
-	};
+	return rksAvgBand(comRks);
 }
 
 export function rksAvgBandUp(comRks: number) {
 	const rks = Number.isFinite(comRks) ? comRks : 0;
-	return {
-		minRks: Math.max(0, (Math.floor((rks - 0.05) / 0.05) + 2) * 0.05),
-		maxRks: Math.max(0, (Math.ceil((rks + 0.05) / 0.05) + 2) * 0.05),
-	};
+	const lo = Math.max(0, Math.floor((rks - 0.05) * 20 + 1e-9) + 2);
+	const hi = Math.max(0, Math.ceil((rks + 0.05) * 20 - 1e-9) + 2);
+	return { minRks: lo / 20, maxRks: hi / 20 };
 }
 
-/** `{data}` → data. phib19 reports some failures as HTTP 200 `{error}`: null */
+// phib19 reports some failures as HTTP 200 `{error}`
 function unwrapData<T>(raw: unknown): T | null {
 	if (!raw || typeof raw !== "object" || "error" in raw) return null;
 	const nested = "data" in raw ? (raw as { data: unknown }).data : raw;
@@ -138,7 +119,6 @@ export async function fetchAllSongAccAvg(
 	);
 }
 
-/** "top" mode: phib19's banded share of records at or above each row's acc */
 async function fetchAllSongAccRank(params: {
 	queries: RankQuery[];
 	dimension: RankDim[];
@@ -166,8 +146,8 @@ function lookupAccAvg(map: AccAvgMap, id: string, rank: string) {
 	return Number(n);
 }
 
-function formatAvg(accAvg: number, prefix: string, avgValue?: boolean) {
-	return avgValue ? accAvg : `${prefix} ${accAvg.toFixed(4)}%`;
+function formatAvg(accAvg: number, prefix: string) {
+	return `${prefix} ${accAvg.toFixed(4)}%`;
 }
 
 export function applyAccAvgMap(
@@ -177,7 +157,6 @@ export function applyAccAvgMap(
 		low: string;
 		high: string;
 		prefix: string;
-		avgValue?: boolean;
 		stopAfter?: number;
 	},
 ) {
@@ -188,7 +167,7 @@ export function applyAccAvgMap(
 		if (!x || x.rank === "LEGACY") continue;
 		const accAvg = lookupAccAvg(map, x.id, x.rank);
 		if (accAvg == null) continue;
-		x.accAvg = formatAvg(accAvg, opts.prefix, opts.avgValue);
+		x.accAvg = formatAvg(accAvg, opts.prefix);
 		if (x.acc < accAvg) {
 			allHigher = false;
 			x.accKind = opts.low;
@@ -221,7 +200,7 @@ export function applyAccRank(
 	}
 }
 
-/** Before every band badge: without it the two populations' badges look alike */
+// Without it the two populations' badges look alike
 export const RANK_BAND_TAG = "±0.05";
 
 function rankBadge(
@@ -247,7 +226,6 @@ function rankBadge(
 	};
 }
 
-/** One badge as text: "±0.05 #12 / 400", "±0.05 Top 3.0%" or "#3,611 / 70,388 · Top 5.1%" */
 function badgeText(b: AccRankBadge) {
 	const parts = [
 		b.show === "percent" ? "" : `${b.pos} ${b.of}`,
@@ -256,11 +234,7 @@ function badgeText(b: AccRankBadge) {
 	return `${b.tag ? `${b.tag} ` : ""}${parts.join(" · ")}`;
 }
 
-/**
- * "rank" mode: the row's place among phib19 records, e.g. "#3,611 / 70,388 · Top 5.1%",
- * from `ranks` (all records) and / or `band.ranks` (players near the user's RKS)
- */
-export function applyRowRanks(
+function applyRowRanks(
 	rows: Array<ScoreAvgSong | undefined | null>,
 	ranks: Map<string, LbRankRow> | undefined,
 	band?: { ranks: Map<string, LbRankRow>; range: RksBand; show?: RankBandShow },
@@ -316,19 +290,14 @@ type ScoreAvgFetchers = {
 		queries: RankQuery[],
 		opts: { db?: Pick<Kv, "get" | "set">; owner?: string; band?: RksBand },
 	) => Promise<RankRowsResult>;
-	/** Rows already in memory, for a "rank" lookup past its budget */
 	peekRankRows?: (queries: RankQuery[], band?: RksBand) => RankRowsResult;
 };
 
-/**
- * phib19 peer averages move slowly, while the same B30 is re-rendered for every
- * count / quality / language variant. Remember answers for a while, and a failure
- * briefly, so a dead upstream is not asked again on every render
- */
+// The same B30 is re-rendered per count, quality and language: cache answers, and failures briefly
 const AVG_TTL_MS = 10 * 60 * 1000;
 const AVG_FAIL_TTL_MS = 90 * 1000;
 const AVG_MAX = 128;
-const avgMem = new Map<string, { until: number; value: Promise<unknown> }>();
+const avgMem = new TtlLru<Promise<unknown>>(AVG_MAX);
 
 function avgKey(name: string, params: object) {
 	return `${name}|${JSON.stringify(params, (_k, v) =>
@@ -338,35 +307,33 @@ function avgKey(name: string, params: object) {
 	)}`;
 }
 
-function remember(key: string, value: Promise<unknown>, ttlMs: number) {
-	avgMem.delete(key);
-	avgMem.set(key, { until: Date.now() + ttlMs, value });
-	evictOldest(avgMem, AVG_MAX);
-}
-
-/** Shared, cached lookups that resolve to null on any failure (never reject) */
-function memo<P extends object, R>(
+// Resolves to null on any failure, never rejects
+export function memo<P extends object, R>(
 	name: string,
 	fn: (params: P) => Promise<R | null>,
 ): (params: P) => Promise<R | null> {
 	return (params) => {
 		const key = avgKey(name, params);
 		const hit = avgMem.get(key);
-		if (hit && Date.now() < hit.until) return hit.value as Promise<R | null>;
+		if (hit) return hit as Promise<R | null>;
+		let busy = false;
 		const value: Promise<R | null> = fn(params)
 			.catch((err) => {
+				busy = err instanceof LeaderboardError && err.code === "busy";
 				logger.warn(
 					`${name} failed: ${err instanceof Error ? err.message : err}`,
 				);
 				return null;
 			})
 			.then((res) => {
-				if (res == null && avgMem.get(key)?.value === value) {
-					remember(key, Promise.resolve(null), AVG_FAIL_TTL_MS);
+				if (res == null && avgMem.peek(key) === value) {
+					// A full local queue says nothing about phib19: the next render asks again
+					if (busy) avgMem.delete(key);
+					else avgMem.set(key, Promise.resolve(null), AVG_FAIL_TTL_MS);
 				}
 				return res;
 			});
-		remember(key, value, AVG_TTL_MS);
+		avgMem.set(key, value, AVG_TTL_MS);
 		return value;
 	};
 }
@@ -384,11 +351,6 @@ type AvgPayload = {
 	com_rks: number;
 };
 
-/**
- * Whether the badges are complete. `partial` (never cached) when some row has no
- * badge (`missing`), when phib19 answered with nothing for any row (`empty`), or,
- * in rank mode, when a rank is past its 6 h (`stale`)
- */
 export type AvgOutcome = {
 	partial: boolean;
 	missing?: boolean;
@@ -398,7 +360,6 @@ export type AvgOutcome = {
 
 const COMPLETE: AvgOutcome = { partial: false };
 
-/** phib19 answered, but with no figure for any row */
 const EMPTY: AvgOutcome = { partial: true, empty: true };
 
 function anyAverage(payload: AvgPayload, map: AccAvgMap) {
@@ -416,7 +377,7 @@ function outcome(missing: boolean, stale: boolean): AvgOutcome {
 	};
 }
 
-/** Rank rows' gaps; a result without counts that is partial counts as missing */
+// A partial result without counts counts as missing
 function rankGaps(res: RankRowsResult | undefined) {
 	return {
 		missing: Boolean(res?.partial) && (res?.missing ?? 1) > 0,
@@ -424,10 +385,8 @@ function rankGaps(res: RankRowsResult | undefined) {
 	};
 }
 
-/** How to label the rows, and whether some rows had to go without */
 type AvgLookup = { apply: () => void } & AvgOutcome;
 
-/** The rows that can carry a badge: phi and b19, LEGACY left out */
 function rankModeRows(payload: AvgPayload) {
 	return [...payload.phi, ...payload.b19_list].filter(
 		(row): row is ScoreAvgSong => Boolean(row) && row?.rank !== "LEGACY",
@@ -438,7 +397,39 @@ function rankQueries(rows: ScoreAvgSong[]): RankQuery[] {
 	return rows.map((row) => ({ songId: row.id, rank: row.rank, acc: row.acc }));
 }
 
-/** Fetches what one mode needs; writes nothing to rows, so a late answer can't touch a card being drawn */
+type RankGet = (
+	queries: RankQuery[],
+	band?: RksBand,
+) => RankRowsResult | Promise<RankRowsResult>;
+
+async function rankBadges(
+	payload: AvgPayload,
+	option: B19AvgOption,
+	get: RankGet,
+): Promise<AvgLookup> {
+	const rows = rankModeRows(payload);
+	const scope = option.rankScope ?? "all";
+	const range = rankBand(payload.com_rks);
+	const queries = rankQueries(rows);
+	// Never reject: a failed chunk still returns the rows that arrived
+	const [all, near] = await Promise.all([
+		scope === "band" ? undefined : get(queries),
+		scope === "all" ? undefined : get(queries, range),
+	]);
+	const a = rankGaps(all);
+	const b = rankGaps(near);
+	return {
+		apply: () =>
+			applyRowRanks(
+				rows,
+				all?.rows,
+				near && { ranks: near.rows, range, show: option.rankBandShow },
+			),
+		...outcome(a.missing || b.missing, a.stale || b.stale),
+	};
+}
+
+// Writes nothing to rows, so a late answer can't touch a card being drawn
 async function lookupAvg(
 	avgType: string,
 	payload: AvgPayload,
@@ -451,16 +442,25 @@ async function lookupAvg(
 		const band = rksAvgBand(payload.com_rks);
 		const res = await allAccAvg({ songIds, ...band });
 		if (!res) throw new Error("avg-getAllSongAccAvg failed");
-		const fmt = { prefix: "Avg:", avgValue: option.avgValue };
-		const probe = payload.b19_list.map((row) => ({ ...row }));
-		const allHigher = applyAccAvgMap(probe, res, {
-			low: "Lower",
-			high: "Higher",
-			stopAfter: 27,
-			...fmt,
-		});
+		const fmt = { prefix: "Avg:" };
+		// Check whether every matched B27 row beats the peer average without cloning rows;
+		// if zero rows matched (empty map), don't waste a second up-band fetch.
+		let matched = 0;
+		let allHigher = true;
+		const limit = Math.min(payload.b19_list.length, 27);
+		for (let i = 0; i < limit; i++) {
+			const x = payload.b19_list[i];
+			if (!x || x.rank === "LEGACY") continue;
+			const accAvg = lookupAccAvg(res, x.id, x.rank);
+			if (accAvg == null) continue;
+			matched++;
+			if (x.acc < accAvg) {
+				allHigher = false;
+				break;
+			}
+		}
 		let next: AccAvgMap | null = null;
-		if (allHigher) {
+		if (matched > 0 && allHigher) {
 			next = await allAccAvg({ songIds, ...rksAvgBandUp(payload.com_rks) });
 			if (!next) throw new Error("avg-getAllSongAccAvg-up failed");
 		}
@@ -514,37 +514,16 @@ async function lookupAvg(
 		};
 	}
 	if (avgType === "rank") {
-		const rows = rankModeRows(payload);
-		const scope = option.rankScope ?? "all";
-		const range = rankBand(payload.com_rks);
 		const lookup = fetchers.rankRows ?? rankRows;
-		const queries = rankQueries(rows);
 		const cache = { db: option.db, owner: option.owner };
-		// Never reject: a failed chunk still returns the rows that arrived
-		const [all, near] = await Promise.all([
-			scope === "band" ? undefined : lookup(queries, cache),
-			scope === "all" ? undefined : lookup(queries, { ...cache, band: range }),
-		]);
-		const a = rankGaps(all);
-		const b = rankGaps(near);
-		return {
-			apply: () =>
-				applyRowRanks(
-					rows,
-					all?.rows,
-					near && { ranks: near.rows, range, show: option.rankBandShow },
-				),
-			...outcome(a.missing || b.missing, a.stale || b.stale),
-		};
+		return rankBadges(payload, option, (queries, band) =>
+			lookup(queries, band ? { ...cache, band } : cache),
+		);
 	}
 	// A mode the webui doesn't know (the Discord bot may store others): no badges
 	return { apply: () => undefined, ...COMPLETE };
 }
 
-/**
- * Peer averages / ranks for the B30 rows within `budgetMs`; past it rows keep what
- * memory has (rank mode) and the outcome says what is missing or stale
- */
 export async function attachB19AccAvg(
 	payload: AvgPayload,
 	option: B19AvgOption = {},
@@ -565,22 +544,14 @@ export async function attachB19AccAvg(
 	} catch (err) {
 		logger.warn(`b30 avg skip: ${err instanceof Error ? err.message : err}`);
 		if (avgType === "rank") {
-			const rows = rankModeRows(payload);
-			const scope = option.rankScope ?? "all";
-			const range = rankBand(payload.com_rks);
-			const peek = fetchers.peekRankRows ?? peekRankRows;
-			const queries = rankQueries(rows);
-			const all = scope === "band" ? undefined : peek(queries);
-			const near = scope === "all" ? undefined : peek(queries, range);
-			applyRowRanks(
-				rows,
-				all?.rows,
-				near && { ranks: near.rows, range, show: option.rankBandShow },
-			);
 			// Often every row is there, from ranks past their 6 h: then nothing is missing
-			const a = rankGaps(all);
-			const b = rankGaps(near);
-			return outcome(a.missing || b.missing, a.stale || b.stale);
+			const { apply, ...result } = await rankBadges(
+				payload,
+				option,
+				fetchers.peekRankRows ?? peekRankRows,
+			);
+			apply();
+			return result;
 		}
 		return outcome(true, false);
 	}

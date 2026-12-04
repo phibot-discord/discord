@@ -1,6 +1,5 @@
 import { ALL_LEVEL } from "./const.ts";
 import { fCompute } from "./fcompute.ts";
-import { getInfo } from "./get-info.ts";
 import type { LevelRecordInfo } from "./level-record.ts";
 import type { Save } from "./save.ts";
 
@@ -35,11 +34,53 @@ export function openHistory(data: ScoreDetail) {
 
 function checkValue(a: unknown, b: unknown): boolean {
 	if (!Array.isArray(a)) return Object.is(a, b);
-	if (!a || !b) return false;
-	const bb = b as unknown[];
-	for (const i in a)
-		if (!Object.is(a[i], bb[i as unknown as number])) return false;
+	if (!Array.isArray(b) || a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) {
+		if (!Object.is(a[i], b[i])) return false;
+	}
 	return true;
+}
+
+/**
+ * Compresses consecutive equal-value runs (keeping run start and end) without
+ * collapsing V/A peaks like [A, B, A], and maps into percentage [x1, y1, x2, y2] segments.
+ */
+export function buildPolyline(points: readonly { t: number; value: number }[]) {
+	const kept: { t: number; value: number }[] = [];
+	let minVal = Number.POSITIVE_INFINITY;
+	let maxVal = Number.NEGATIVE_INFINITY;
+	const dateSpan: [number, number] = [points[0]!.t, points[0]!.t];
+	for (let i = 0; i < points.length; i++) {
+		const p = points[i]!;
+		const n = kept.length;
+		if (
+			n >= 2 &&
+			p.value === kept[n - 1]!.value &&
+			p.value === kept[n - 2]!.value
+		) {
+			kept[n - 1]!.t = p.t;
+		} else {
+			kept.push({ t: p.t, value: p.value });
+			if (p.value < minVal) minVal = p.value;
+			if (p.value > maxVal) maxVal = p.value;
+		}
+		dateSpan[1] = p.t;
+	}
+	const range: [number, number] = [minVal, maxVal];
+	const segs: [number, number, number, number][] = [];
+	for (let i = 0; i < kept.length - 1; i++) {
+		const a = kept[i]!;
+		const b = kept[i + 1]!;
+		if (a.t === b.t && a.value === b.value) continue;
+		segs.push([
+			fCompute.range(a.t, dateSpan),
+			fCompute.range(a.value, range),
+			fCompute.range(b.t, dateSpan),
+			fCompute.range(b.value, range),
+		]);
+	}
+	if (!segs.length) segs.push([0, 50, 100, 50]);
+	return { segs, range, dateSpan };
 }
 
 export class SaveHistory {
@@ -56,10 +97,11 @@ export class SaveHistory {
 			const record = data.scoreHistory?.[id];
 			if (!record) continue;
 			for (const level of ALL_LEVEL) {
-				if (!record[level]) continue;
-				for (const item of record[level]) item[2] = new Date(item[2]);
-				record[level].sort(
-					(a, b) => new Date(a[2]).getTime() - new Date(b[2]).getTime() || 0,
+				const list = record[level];
+				if (!list) continue;
+				for (const item of list) item[2] = new Date(item[2]);
+				list.sort(
+					(a, b) => (a[2] as Date).getTime() - (b[2] as Date).getTime() || 0,
 				);
 			}
 		}
@@ -114,6 +156,8 @@ export class SaveHistory {
 					];
 					continue;
 				}
+				const nowAcc4 = Number(now.acc.toFixed(4));
+				const nowTime = (now.date ?? save.saveInfo.modifiedAt.iso).getTime();
 				for (
 					let idx = this.scoreHistory[id]![level]!.length - 1;
 					idx >= 0;
@@ -122,29 +166,23 @@ export class SaveHistory {
 					const old = openHistory(this.scoreHistory[id]![level]![idx]!);
 					if (
 						old.score === now.score &&
-						old.acc === now.acc &&
+						old.acc === nowAcc4 &&
 						old.fc === now.fc
 					) {
 						now = null;
 						break;
 					}
-					if (old.date < new Date(now.date ?? save.saveInfo.modifiedAt.iso)) {
-						if (
-							old.acc !== Number(now.acc.toFixed(4)) ||
-							old.score !== now.score ||
-							old.fc !== now.fc
-						) {
-							this.scoreHistory[id]![level]!.splice(
-								idx + 1,
-								0,
-								createHistory(
-									now.acc,
-									now.score,
-									save.saveInfo.modifiedAt.iso,
-									now.fc,
-								),
-							);
-						}
+					if (old.date.getTime() < nowTime) {
+						this.scoreHistory[id]![level]!.splice(
+							idx + 1,
+							0,
+							createHistory(
+								now.acc,
+								now.score,
+								save.saveInfo.modifiedAt.iso,
+								now.fc,
+							),
+						);
 						now = null;
 						break;
 					}
@@ -196,8 +234,8 @@ export class SaveHistory {
 				if (iso > new Date(this.data[i]!.date)) {
 					if (
 						!this.data[i + 1] ||
-						(checkValue(this.data[i]!.value, save.gameProgress.money) &&
-							checkValue(this.data[i + 1]?.value, save.gameProgress.money))
+						!checkValue(this.data[i]!.value, save.gameProgress.money) ||
+						!checkValue(this.data[i + 1]?.value, save.gameProgress.money)
 					) {
 						this.data.splice(i + 1, 0, {
 							date: iso,
@@ -226,83 +264,35 @@ export class SaveHistory {
 			this.challengeModeRank.push({ date: iso, value: clg });
 	}
 
-	getRksLine() {
-		const rks_history_: Dated<number>[] = [];
-		const user_rks_data = this.rks;
-		const cap = getInfo.MAX_DIFFICULTY;
-		const rks_range = [cap > 0 ? cap : Number.POSITIVE_INFINITY, 0];
-		const rks_date: [number, number] = [0, 0];
-		const rks_history: number[][] = [];
-		if (user_rks_data.length) {
-			rks_date[0] = new Date(user_rks_data[0]!.date).getTime();
-			user_rks_data.forEach((item, i) => {
-				item.date = new Date(item.date);
-				if (
-					i <= 1 ||
-					item.value !== rks_history_[rks_history_.length - 2]!.value
-				) {
-					rks_history_.push(item);
-					rks_range[0] = Math.min(rks_range[0]!, item.value);
-					rks_range[1] = Math.max(rks_range[1]!, item.value);
-				} else {
-					rks_history_[rks_history_.length - 1]!.date = item.date;
-				}
-				rks_date[1] = item.date.getTime();
-			});
-			rks_history_.forEach((item, i) => {
-				if (!rks_history_[i + 1]) return;
-				rks_history.push([
-					fCompute.range(item.date.getTime(), rks_date),
-					fCompute.range(item.value, rks_range),
-					fCompute.range(rks_history_[i + 1]!.date.getTime(), rks_date),
-					fCompute.range(rks_history_[i + 1]!.value, rks_range),
-				]);
-			});
-			if (!rks_history.length) rks_history.push([0, 50, 100, 50]);
-		}
-		return { rks_history, rks_range, rks_date };
-	}
-
 	getDataLine() {
-		const data_history_: Dated<number>[] = [];
 		const user_data_data = this.data;
-		const data_range_num = [1e16, 0];
-		const data_date: number[] = [];
-		const data_history: number[][] = [];
-		if (user_data_data.length) {
-			data_date[0] = new Date(user_data_data[0]!.date).getTime();
-			user_data_data.forEach((item, i) => {
-				const value = item.value;
-				const totValue =
-					(((value[4]! * 1024 + value[3]!) * 1024 + value[2]!) * 1024 +
-						value[1]!) *
-						1024 +
-					value[0]!;
-				item.date = new Date(item.date);
-				const temObj = { date: item.date, value: totValue };
-				if (
-					i <= 1 ||
-					temObj.value !== data_history_[data_history_.length - 2]!.value
-				) {
-					data_history_.push(temObj);
-					data_range_num[0] = Math.min(data_range_num[0]!, totValue);
-					data_range_num[1] = Math.max(data_range_num[1]!, totValue);
-				} else {
-					data_history_[data_history_.length - 1]!.date = item.date;
-				}
-				data_date[1] = item.date.getTime();
-			});
-			data_history_.forEach((item, i) => {
-				if (!data_history_[i + 1]) return;
-				data_history.push([
-					fCompute.range(item.date.getTime(), data_date),
-					fCompute.range(item.value, data_range_num),
-					fCompute.range(data_history_[i + 1]!.date.getTime(), data_date),
-					fCompute.range(data_history_[i + 1]!.value, data_range_num),
-				]);
-			});
-			if (!data_history.length) data_history.push([0, 50, 100, 50]);
+		if (!user_data_data.length) {
+			return {
+				data_history: [] as number[][],
+				data_range: [0, 0],
+				data_date: [] as number[],
+			};
 		}
-		return { data_history, data_range: data_range_num, data_date };
+		const points: { t: number; value: number }[] = [];
+		for (const item of user_data_data) {
+			const value = item.value;
+			const totValue =
+				(((value[4]! * 1024 + value[3]!) * 1024 + value[2]!) * 1024 +
+					value[1]!) *
+					1024 +
+				value[0]!;
+			item.date = item.date instanceof Date ? item.date : new Date(item.date);
+			const t = item.date.getTime();
+			if (Number.isFinite(t)) points.push({ t, value: totValue });
+		}
+		if (!points.length) {
+			return {
+				data_history: [] as number[][],
+				data_range: [0, 0],
+				data_date: [] as number[],
+			};
+		}
+		const { segs, range, dateSpan } = buildPolyline(points);
+		return { data_history: segs, data_range: range, data_date: dateSpan };
 	}
 }

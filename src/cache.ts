@@ -5,6 +5,7 @@ import { runInBackground } from "./background.ts";
 import { parseCachedHeight } from "./card-image-cache.ts";
 import type { KvStore } from "./kv.ts";
 import { logger } from "./logger.ts";
+import { poolAll } from "./pool.ts";
 import {
 	deleteR2Object,
 	listR2Keys,
@@ -200,9 +201,10 @@ async function dropStaleCards(dir: string, current: string) {
 	const stale = (await listR2Keys(dir, cfg)).filter(
 		(k) => !k.startsWith(current),
 	);
-	for (const k of stale) await deleteR2Object(k, cfg);
-	if (cleanedDirs.size >= CLEANED_MAX) cleanedDirs.clear();
+	await poolAll(stale, 8, (k) => deleteR2Object(k, cfg));
+	cleanedDirs.delete(dir);
 	cleanedDirs.set(dir, current);
+	evictOldest(cleanedDirs, CLEANED_MAX);
 	if (stale.length) logger.info(`card cache: ${stale.length} stale removed`);
 }
 
@@ -275,11 +277,15 @@ export async function dropUserCards(userId: string): Promise<void> {
 		pngBufferCache.delete(k);
 		pngBufferBytes -= bytes.byteLength;
 	});
+	const dir = userCardDir(userId);
+	for (const k of cleanedDirs.keys()) {
+		if (k.startsWith(dir)) cleanedDirs.delete(k);
+	}
 	if (!cacheReady()) return;
 	const cfg = r2CacheConfig();
 	try {
-		const keys = await listR2Keys(userCardDir(userId), cfg);
-		for (const k of keys) await deleteR2Object(k, cfg);
+		const keys = await listR2Keys(dir, cfg);
+		await poolAll(keys, 8, (k) => deleteR2Object(k, cfg));
 	} catch (err) {
 		logger.warn(
 			`card cache drop skipped: ${err instanceof Error ? err.message : err}`,

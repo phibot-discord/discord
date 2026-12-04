@@ -196,42 +196,74 @@ function poolOf(records: readonly ProfileRecord[]): Pool | undefined {
 	return { scored, pool, min, averageRks, free };
 }
 
-type Slot = { rks: number; ap: boolean };
+const topBestBuf = new Float64Array(PROFILE.floorSlot);
 
-function topSum(list: number[], n: number): number {
-	list.sort((a, b) => b - a);
-	let s = 0;
-	for (let i = 0; i < n && i < list.length; i++) s += list[i]!;
-	return s;
-}
-
-function rksOf(slots: readonly Slot[]): number {
-	const best = slots.map((s) => s.rks);
-	const phi = slots.filter((s) => s.ap).map((s) => s.rks);
-	return (
-		(topSum(best, PROFILE.floorSlot) + topSum(phi, PROFILE.phiSlots)) /
-		PROFILE.rksSlots
-	);
+function insertTop(buf: Float64Array, filled: number, val: number): number {
+	const cap = buf.length;
+	if (filled < cap) {
+		let pos = filled;
+		while (pos > 0 && buf[pos - 1]! < val) {
+			buf[pos] = buf[pos - 1]!;
+			pos--;
+		}
+		buf[pos] = val;
+		return filled + 1;
+	}
+	if (val <= buf[cap - 1]!) return cap;
+	let pos = cap - 1;
+	while (pos > 0 && buf[pos - 1]! < val) {
+		buf[pos] = buf[pos - 1]!;
+		pos--;
+	}
+	buf[pos] = val;
+	return cap;
 }
 
 export function rksScale(scored: readonly ProfileRecord[]) {
-	const charts = scored.map((r) => {
+	const m = scored.length;
+	const cArr = new Float64Array(m);
+	const accArr = new Float64Array(m);
+	const rksArr = new Float64Array(m);
+	const apArr = new Uint8Array(m);
+	const phiTop = new Float64Array(PROFILE.phiSlots);
+	let phiFilled = 0;
+	let bestFilled = 0;
+	for (let i = 0; i < m; i++) {
+		const r = scored[i]!;
 		const acc = accOf(r) ?? 0;
-		return { c: r.difficulty, acc, rks: r.rks, ap: acc >= 100 - EPS };
-	});
-	const rks = rksOf(charts);
+		const ap = acc >= 100 - EPS ? 1 : 0;
+		cArr[i] = r.difficulty;
+		accArr[i] = acc;
+		rksArr[i] = r.rks;
+		apArr[i] = ap;
+		bestFilled = insertTop(topBestBuf, bestFilled, r.rks);
+		if (ap) phiFilled = insertTop(phiTop, phiFilled, r.rks);
+	}
+	let topPhiSum = 0;
+	for (let i = 0; i < phiFilled; i++) topPhiSum += phiTop[i]!;
+	let baseBestSum = 0;
+	for (let i = 0; i < bestFilled; i++) baseBestSum += topBestBuf[i]!;
+	const rks = (baseBestSum + topPhiSum) / PROFILE.rksSlots;
 	return {
 		rks,
 		at: (d: number) => {
 			if (d === 0) return rks;
 			const f = 10 ** -d;
-			return rksOf(
-				charts.map((m) =>
-					m.ap
-						? m
-						: { rks: fCompute.rks(100 - (100 - m.acc) * f, m.c), ap: false },
-				),
-			);
+			let filled = 0;
+			for (let i = 0; i < m; i++) {
+				const v = apArr[i]
+					? rksArr[i]!
+					: fCompute.rks(100 - (100 - accArr[i]!) * f, cArr[i]!);
+				if (
+					filled < PROFILE.floorSlot ||
+					v > topBestBuf[PROFILE.floorSlot - 1]!
+				) {
+					filled = insertTop(topBestBuf, filled, v);
+				}
+			}
+			let sum = topPhiSum;
+			for (let i = 0; i < filled; i++) sum += topBestBuf[i]!;
+			return sum / PROFILE.rksSlots;
 		},
 	};
 }
@@ -245,22 +277,218 @@ type Row = {
 
 type Knobs = { smooth: number; flat: number; ridge: number };
 
-type Fit = { theta: number[]; l: Float64Array };
+type FlatRows = {
+	count: number;
+	knots: number;
+	tags: number;
+	n: number;
+	xOff: Int32Array;
+	xIdx: Int32Array;
+	xVal: Float64Array;
+	rowW: Float64Array;
+	yVal: Float64Array;
+	capped: Uint8Array;
+	cappedIdx: Int32Array;
+	baseA: Float64Array;
+};
 
-function cholesky(a: Float64Array, n: number): Float64Array {
-	const l = new Float64Array(n * n);
-	const first = new Int32Array(n);
-	for (let i = 0; i < n; i++) {
+type Workspace = {
+	a: Float64Array;
+	b: Float64Array;
+	l: Float64Array;
+	first: Int32Array;
+	y: Float64Array;
+	theta: Float64Array;
+	active: Uint8Array;
+};
+
+function flattenRows(
+	rows: readonly Row[],
+	knots: number,
+	tags: number,
+	knobs: Knobs,
+): FlatRows {
+	const count = rows.length;
+	const n = knots + tags;
+	let totalNnz = 0;
+	let cappedCount = 0;
+	for (let i = 0; i < count; i++) {
+		const row = rows[i]!;
+		totalNnz += row.x.length;
+		if (row.p.capped) cappedCount++;
+	}
+	const xOff = new Int32Array(count + 1);
+	const xIdx = new Int32Array(totalNnz);
+	const xVal = new Float64Array(totalNnz);
+	const rowW = new Float64Array(count);
+	const yVal = new Float64Array(count);
+	const capped = new Uint8Array(count);
+	const cappedIdx = new Int32Array(cappedCount);
+	let ptr = 0;
+	let cPtr = 0;
+	for (let i = 0; i < count; i++) {
+		const row = rows[i]!;
+		rowW[i] = row.p.w;
+		yVal[i] = row.p.y;
+		if (row.p.capped) {
+			capped[i] = 1;
+			cappedIdx[cPtr++] = i;
+		}
+		xOff[i] = ptr;
+		// Sort each row's (idx, val) ascending so lower-triangle assembly is branchless
+		const sorted =
+			row.x.length > 1 ? [...row.x].sort((u, v) => u[0] - v[0]) : row.x;
+		for (let k = 0; k < sorted.length; k++) {
+			xIdx[ptr] = sorted[k]![0];
+			xVal[ptr] = sorted[k]![1];
+			ptr++;
+		}
+	}
+	xOff[count] = ptr;
+	// Constant lower-triangle penalty matrix built once per tagProfile call
+	const baseA = new Float64Array(n * n);
+	const c = [1, -2, 1];
+	for (let k = 1; k + 1 < knots; k++) {
+		for (let p = 0; p < 3; p++) {
+			const rp = (k - 1 + p) * n;
+			const cp = knobs.smooth * c[p]!;
+			for (let q = 0; q <= p; q++) {
+				baseA[rp + (k - 1 + q)]! += cp * c[q]!;
+			}
+		}
+	}
+	for (let k = 0; k + 1 < knots; k++) {
+		baseA[k * n + k]! += knobs.flat;
+		baseA[(k + 1) * n + k + 1]! += knobs.flat;
+		baseA[(k + 1) * n + k]! -= knobs.flat;
+	}
+	for (let k = 0; k < knots; k++) baseA[k * n + k]! += 1e-6;
+	for (let t = 0; t < tags; t++)
+		baseA[(knots + t) * n + knots + t]! += knobs.ridge;
+	return {
+		count,
+		knots,
+		tags,
+		n,
+		xOff,
+		xIdx,
+		xVal,
+		rowW,
+		yVal,
+		capped,
+		cappedIdx,
+		baseA,
+	};
+}
+
+function makeWorkspace(n: number, count: number): Workspace {
+	return {
+		a: new Float64Array(n * n),
+		b: new Float64Array(n),
+		l: new Float64Array(n * n),
+		first: new Int32Array(n),
+		y: new Float64Array(n),
+		theta: new Float64Array(n),
+		active: new Uint8Array(count),
+	};
+}
+
+function addFlatRow(
+	flat: FlatRows,
+	a: Float64Array,
+	b: Float64Array,
+	rowIdx: number,
+	w: number,
+	target: number,
+) {
+	const n = flat.n;
+	const s = flat.xOff[rowIdx]!;
+	const e = flat.xOff[rowIdx + 1]!;
+	const xIdx = flat.xIdx;
+	const xVal = flat.xVal;
+	const wt = w * target;
+	for (let u = s; u < e; u++) {
+		const p = xIdx[u]!;
+		const fp = xVal[u]!;
+		b[p]! += wt * fp;
+		const rp = p * n;
+		const wfp = w * fp;
+		for (let v = s; v <= u; v++) {
+			a[rp + xIdx[v]!]! += wfp * xVal[v]!;
+		}
+	}
+}
+
+function predictFlat(
+	flat: FlatRows,
+	rowIdx: number,
+	theta: ArrayLike<number>,
+): number {
+	const s = flat.xOff[rowIdx]!;
+	const e = flat.xOff[rowIdx + 1]!;
+	const xIdx = flat.xIdx;
+	const xVal = flat.xVal;
+	let v = 0;
+	for (let u = s; u < e; u++) v += theta[xIdx[u]!]! * xVal[u]!;
+	return v;
+}
+
+/** Banded-skyline Cholesky exploiting pentadiagonal knots×knots block (bandwidth 2) */
+function choleskyInto(
+	a: Float64Array,
+	l: Float64Array,
+	first: Int32Array,
+	n: number,
+	knots: number,
+) {
+	for (let i = 0; i < knots; i++) {
+		first[i] = i > 2 ? i - 2 : 0;
+	}
+	for (let i = knots; i < n; i++) {
+		const ri = i * n;
 		let k = 0;
-		while (k < i && a[i * n + k] === 0) k++;
+		while (k < i && a[ri + k] === 0) k++;
 		first[i] = k;
 	}
-	for (let j = 0; j < n; j++) {
+	for (let j = 0; j < knots; j++) {
 		const rj = j * n;
 		const fj = first[j]!;
 		let s = a[rj + j]!;
-		for (let k = fj; k < j; k++) s -= l[rj + k]! * l[rj + k]!;
+		for (let k = fj; k < j; k++) {
+			const v = l[rj + k]!;
+			s -= v * v;
+		}
 		const d = Math.sqrt(Math.max(s, 1e-12));
+		const invD = 1 / d;
+		l[rj + j] = d;
+		const iBandEnd = Math.min(j + 2, knots - 1);
+		for (let i = j + 1; i <= iBandEnd; i++) {
+			const ri = i * n;
+			const fi = first[i]!;
+			let t = a[ri + j]!;
+			for (let k = Math.max(fi, fj); k < j; k++) t -= l[ri + k]! * l[rj + k]!;
+			l[ri + j] = t * invD;
+		}
+		// Tag rows below knots
+		for (let i = knots; i < n; i++) {
+			const fi = first[i]!;
+			if (fi > j) continue;
+			const ri = i * n;
+			let t = a[ri + j]!;
+			for (let k = Math.max(fi, fj); k < j; k++) t -= l[ri + k]! * l[rj + k]!;
+			l[ri + j] = t * invD;
+		}
+	}
+	for (let j = knots; j < n; j++) {
+		const rj = j * n;
+		const fj = first[j]!;
+		let s = a[rj + j]!;
+		for (let k = fj; k < j; k++) {
+			const v = l[rj + k]!;
+			s -= v * v;
+		}
+		const d = Math.sqrt(Math.max(s, 1e-12));
+		const invD = 1 / d;
 		l[rj + j] = d;
 		for (let i = j + 1; i < n; i++) {
 			const fi = first[i]!;
@@ -268,135 +496,99 @@ function cholesky(a: Float64Array, n: number): Float64Array {
 			const ri = i * n;
 			let t = a[ri + j]!;
 			for (let k = Math.max(fi, fj); k < j; k++) t -= l[ri + k]! * l[rj + k]!;
-			l[ri + j] = t / d;
+			l[ri + j] = t * invD;
 		}
 	}
-	return l;
 }
 
-function solveWith(l: Float64Array, n: number, b: ArrayLike<number>): number[] {
-	const y = new Float64Array(n);
+/** Skyline forward + row-major column-oriented backward solve (contiguous memory access) */
+function solveInto(
+	l: Float64Array,
+	first: Int32Array,
+	n: number,
+	b: ArrayLike<number>,
+	y: Float64Array,
+	out: Float64Array,
+) {
 	for (let i = 0; i < n; i++) {
 		const ri = i * n;
 		let s = b[i]!;
-		for (let k = 0; k < i; k++) s -= l[ri + k]! * y[k]!;
+		for (let k = first[i]!; k < i; k++) s -= l[ri + k]! * y[k]!;
 		y[i] = s / l[ri + i]!;
 	}
-	const x = new Array<number>(n).fill(0);
-	for (let i = n - 1; i >= 0; i--) {
-		let s = y[i]!;
-		for (let k = i + 1; k < n; k++) s -= l[k * n + i]! * x[k]!;
-		x[i] = s / l[i * n + i]!;
+	for (let k = n - 1; k >= 0; k--) {
+		const rk = k * n;
+		const xk = y[k]! / l[rk + k]!;
+		out[k] = xk;
+		for (let i = first[k]!; i < k; i++) y[i]! -= l[rk + i]! * xk;
 	}
-	return x;
 }
 
-function fit(
-	rows: readonly Row[],
-	targets: readonly number[],
-	knots: number,
-	tags: number,
-	knobs: Knobs,
-): Fit {
-	const n = knots + tags;
-	const a = new Float64Array(n * n);
-	const b = new Float64Array(n);
-	rows.forEach((row, i) => {
-		const t = targets[i]!;
-		const w = row.p.w;
-		for (const [p, fp] of row.x) {
-			b[p]! += w * fp * t;
-			const rp = p * n;
-			for (const [q, fq] of row.x) a[rp + q]! += w * fp * fq;
+function fitCensoredFlat(
+	flat: FlatRows,
+	ws: Workspace,
+	start: ArrayLike<number>,
+	censor: boolean,
+	mult?: Int32Array,
+): void {
+	const { count, n, knots, baseA, rowW, yVal, capped, cappedIdx } = flat;
+	const { a, b, l, first, y, theta, active } = ws;
+	a.set(baseA);
+	b.fill(0);
+	if (!censor) {
+		for (let i = 0; i < count; i++) {
+			const m = mult ? mult[i]! : 1;
+			if (m === 0) continue;
+			active[i] = 1;
+			addFlatRow(flat, a, b, i, rowW[i]! * m, start[i]!);
 		}
-	});
-	const c = [1, -2, 1];
-	for (let k = 1; k + 1 < knots; k++) {
-		for (let p = 0; p < 3; p++)
-			for (let q = 0; q < 3; q++)
-				a[(k - 1 + p) * n + (k - 1 + q)]! += knobs.smooth * c[p]! * c[q]!;
+		choleskyInto(a, l, first, n, knots);
+		solveInto(l, first, n, b, y, theta);
+		return;
 	}
-	for (let k = 0; k + 1 < knots; k++) {
-		a[k * n + k]! += knobs.flat;
-		a[(k + 1) * n + k + 1]! += knobs.flat;
-		a[k * n + k + 1]! -= knobs.flat;
-		a[(k + 1) * n + k]! -= knobs.flat;
+	for (let i = 0; i < count; i++) {
+		const m = mult ? mult[i]! : 1;
+		if (m === 0) {
+			active[i] = 0;
+			continue;
+		}
+		const act = !capped[i] || start[i]! <= CAP_Y + EPS ? 1 : 0;
+		active[i] = act;
+		if (act) {
+			addFlatRow(flat, a, b, i, rowW[i]! * m, capped[i] ? CAP_Y : yVal[i]!);
+		}
 	}
-	for (let k = 0; k < knots; k++) a[k * n + k]! += 1e-6;
-	for (let t = 0; t < tags; t++) a[(knots + t) * n + knots + t]! += knobs.ridge;
-	const l = cholesky(a, n);
-	return { theta: solveWith(l, n, b), l };
+	choleskyInto(a, l, first, n, knots);
+	solveInto(l, first, n, b, y, theta);
+	for (let round = 1; round < PROFILE.rounds; round++) {
+		let changed = false;
+		for (let c = 0; c < cappedIdx.length; c++) {
+			const i = cappedIdx[c]!;
+			const m = mult ? mult[i]! : 1;
+			if (m === 0) continue;
+			const want = predictFlat(flat, i, theta) < CAP_Y ? 1 : 0;
+			if (want !== active[i]) {
+				active[i] = want;
+				changed = true;
+				addFlatRow(flat, a, b, i, (want ? 1 : -1) * rowW[i]! * m, CAP_Y);
+			}
+		}
+		if (!changed) break;
+		choleskyInto(a, l, first, n, knots);
+		solveInto(l, first, n, b, y, theta);
+	}
 }
 
-function curveAt(row: Row, theta: readonly number[]): number {
+function curveAt(row: Row, theta: ArrayLike<number>): number {
 	let g = 0;
 	for (const [k, f] of row.curve) g += theta[k]! * f;
 	return g;
 }
 
-function tagPart(row: Row, theta: readonly number[], knots: number): number {
+function tagPart(row: Row, theta: ArrayLike<number>, knots: number): number {
 	let s = 0;
 	for (const [j, sh] of row.shares) s += theta[knots + j]! * sh;
 	return s;
-}
-
-function shiftOf(
-	rows: readonly Row[],
-	theta: readonly number[],
-	knots: number,
-) {
-	let sw = 0;
-	let st = 0;
-	for (const row of rows) {
-		if (!row.shares.length) continue;
-		sw += row.p.w;
-		st += row.p.w * tagPart(row, theta, knots);
-	}
-	return sw > 0 ? st / sw : 0;
-}
-
-function predict(row: Row, theta: readonly number[]): number {
-	let v = 0;
-	for (const [k, f] of row.x) v += theta[k]! * f;
-	return v;
-}
-
-function fitCensored(
-	rows: readonly Row[],
-	start: readonly number[],
-	knots: number,
-	tags: number,
-	knobs: Knobs,
-	censor: boolean,
-): Fit & { targets: number[]; used: boolean[] } {
-	if (!censor) {
-		const f = fit(rows, start, knots, tags, knobs);
-		return { ...f, targets: [...start], used: rows.map(() => true) };
-	}
-	const fitActive = (active: readonly boolean[]) => {
-		const pick = rows.filter((_, i) => active[i]);
-		return fit(
-			pick,
-			pick.map((row) => (row.p.capped ? CAP_Y : row.p.y)),
-			knots,
-			tags,
-			knobs,
-		);
-	};
-	let active = rows.map((row, i) => !row.p.capped || start[i]! <= CAP_Y + EPS);
-	let f = fitActive(active);
-	for (let round = 1; round < PROFILE.rounds; round++) {
-		const next = rows.map(
-			(row) => !row.p.capped || predict(row, f.theta) < CAP_Y,
-		);
-		if (next.every((v, i) => v === active[i])) break;
-		active = next;
-		f = fitActive(active);
-	}
-	const targets = rows.map((row) =>
-		row.p.capped ? Math.max(CAP_Y, predict(row, f.theta)) : row.p.y,
-	);
-	return { ...f, targets, used: active };
 }
 
 function rng(seed: number) {
@@ -411,38 +603,57 @@ function rng(seed: number) {
 
 function holdsOf(
 	rows: readonly Row[],
+	flat: FlatRows,
+	ws: Workspace,
 	start: readonly number[],
-	knots: number,
-	tags: number,
-	knobs: Knobs,
 	censor: boolean,
 	betas: readonly number[],
 ) {
+	const tags = flat.tags;
+	const knots = flat.knots;
+	const R = rows.length;
 	const counts = new Array<number>(tags).fill(0);
-	if (!rows.length || !tags) return counts;
-	const next = rng(rows.length * 2654435761 + tags);
+	if (!R || !tags) return counts;
+	const next = rng(R * 2654435761 + tags);
+	const mult = new Int32Array(R);
+	const present = new Uint8Array(tags);
+	const tagShareSum = new Float64Array(tags);
+	// Pre-index voted rows for O(voted) shift + presence computation per resample
+	const votedRows: number[] = [];
+	for (let i = 0; i < R; i++) {
+		if (rows[i]!.shares.length) votedRows.push(i);
+	}
 	for (let round = 0; round < PROFILE.resamples; round++) {
-		const sample: Row[] = [];
-		const sampleStart: number[] = [];
-		const present = new Set<number>();
-		for (let k = 0; k < rows.length; k++) {
-			const i = Math.floor(next() * rows.length);
-			const row = rows[i]!;
-			sample.push(row);
-			sampleStart.push(start[i]!);
-			for (const [j] of row.shares) present.add(j);
+		mult.fill(0);
+		for (let k = 0; k < R; k++) {
+			mult[Math.floor(next() * R)]! += 1;
 		}
-		const { theta } = fitCensored(
-			sample,
-			sampleStart,
-			knots,
-			tags,
-			knobs,
-			censor,
-		);
-		const shift = shiftOf(sample, theta, knots);
+		fitCensoredFlat(flat, ws, start, censor, mult);
+		present.fill(0);
+		tagShareSum.fill(0);
+		let sw = 0;
+		for (let vi = 0; vi < votedRows.length; vi++) {
+			const idx = votedRows[vi]!;
+			const m = mult[idx]!;
+			if (m === 0) continue;
+			const row = rows[idx]!;
+			const wm = row.p.w * m;
+			sw += wm;
+			const shares = row.shares;
+			for (let s = 0; s < shares.length; s++) {
+				const j = shares[s]![0];
+				present[j] = 1;
+				tagShareSum[j]! += wm * shares[s]![1];
+			}
+		}
+		let st = 0;
+		const theta = ws.theta;
+		if (sw > 0) {
+			for (let t = 0; t < tags; t++) st += tagShareSum[t]! * theta[knots + t]!;
+		}
+		const shift = sw > 0 ? st / sw : 0;
 		for (let t = 0; t < tags; t++) {
-			if (!present.has(t) || betas[t] === 0) continue;
+			if (!present[t] || betas[t] === 0) continue;
 			if (Math.sign(theta[knots + t]! - shift) === Math.sign(betas[t]!))
 				counts[t]! += 1;
 		}
@@ -700,30 +911,71 @@ export function tagProfileDetail(
 		centre = sw > 0 ? sx / sw : 0;
 	}
 	const start = pool.map((p) => (aps ? p.r.difficulty - centre : p.y));
-	const main = fitCensored(rows, start, knots, T, knobs, !aps);
-	const mainShift = shiftOf(rows, main.theta, knots);
-	const betas = main.theta.slice(knots).map((b) => b - mainShift);
-	const holds = holdsOf(rows, main.targets, knots, T, knobs, !aps, betas);
+	const flat = flattenRows(rows, knots, T, knobs);
+	const ws = makeWorkspace(flat.n, flat.count);
+	fitCensoredFlat(flat, ws, start, !aps);
+	const mainTheta = new Float64Array(ws.theta);
+	const mainL = new Float64Array(ws.l);
+	const mainFirst = new Int32Array(ws.first);
+	const mainUsed = new Uint8Array(ws.active);
+	const mainTargets = rows.map((row, i) =>
+		!aps && row.p.capped
+			? Math.max(CAP_Y, predictFlat(flat, i, mainTheta))
+			: !aps
+				? row.p.y
+				: start[i]!,
+	);
+	// Precompute weighted tag-share vector once for O(T) shiftOf & LOO
+	let allVotedW = 0;
+	const allTagShare = new Float64Array(T);
+	for (let i = 0; i < rows.length; i++) {
+		const r = rows[i]!;
+		if (!r.shares.length) continue;
+		allVotedW += r.p.w;
+		for (let s = 0; s < r.shares.length; s++) {
+			allTagShare[r.shares[s]![0]]! += r.p.w * r.shares[s]![1];
+		}
+	}
+	const weightedShift = (theta: ArrayLike<number>, omit?: Row) => {
+		const denom = omit ? allVotedW - omit.p.w : allVotedW;
+		if (!(denom > 0)) return 0;
+		let st = 0;
+		for (let t = 0; t < T; t++) st += allTagShare[t]! * theta[knots + t]!;
+		if (omit) st -= omit.p.w * tagPart(omit, theta, knots);
+		return st / denom;
+	};
+	const mainShift = weightedShift(mainTheta);
+	const betas = new Array<number>(T);
+	for (let t = 0; t < T; t++) betas[t] = mainTheta[knots + t]! - mainShift;
+	const insufficient = voted.length < PROFILE.minCharts;
+	const holds = insufficient
+		? new Array<number>(T).fill(0)
+		: holdsOf(rows, flat, ws, mainTargets, !aps, betas);
 	const scale = rksScale(scored);
 	const rate = aps ? () => scale.rks : scale.at;
-	const n = knots + T;
+	const n = flat.n;
+	const unit = new Float64Array(n);
+	const looY = new Float64Array(n);
+	const looZ = new Float64Array(n);
+	const looTheta = new Float64Array(n);
 	const own = voted.map(({ row }) => {
 		const r = rows[row]!;
 		if (aps) return { expected: r.p.acc, baseline: r.p.acc, gap: 0 };
-		let theta = main.theta;
-		if (main.used[row]) {
-			const unit = new Float64Array(n);
+		let theta: Float64Array = mainTheta;
+		if (mainUsed[row]) {
+			unit.fill(0);
 			for (const [k, f] of r.x) unit[k] = f;
-			const z = solveWith(main.l, n, unit);
+			solveInto(mainL, mainFirst, n, unit, looY, looZ);
 			let h = 0;
-			for (const [k, f] of r.x) h += f * z[k]!;
+			for (const [k, f] of r.x) h += f * looZ[k]!;
 			h *= r.p.w;
-			const e = (r.p.capped ? CAP_Y : r.p.y) - predict(r, main.theta);
+			const e =
+				(r.p.capped ? CAP_Y : r.p.y) - predictFlat(flat, row, mainTheta);
 			const step = (r.p.w * e) / Math.max(1 - h, 1e-9);
-			theta = main.theta.map((v, i) => v - z[i]! * step);
+			for (let i = 0; i < n; i++) looTheta[i] = mainTheta[i]! - looZ[i]! * step;
+			theta = looTheta;
 		}
-		const rest = rows.filter((_, i) => i !== row);
-		const g = curveAt(r, theta) + shiftOf(rest, theta, knots);
+		const g = curveAt(r, theta) + weightedShift(theta, r);
 		return {
 			expected: accOfNines(curveAt(r, theta) + tagPart(r, theta, knots)),
 			baseline: accOfNines(g),
@@ -841,7 +1093,7 @@ export function tagProfileDetail(
 			strong,
 			weak,
 			tags: tagRows,
-			insufficient: voted.length < PROFILE.minCharts,
+			insufficient,
 			basis: aps ? "aps" : "scores",
 		},
 		charts,
@@ -908,23 +1160,56 @@ function pastRecords(
 		}
 	}
 	const order = [...times].sort((a, b) => b - a);
-	for (const cutoff of order) {
-		const records: ProfileRecord[] = [];
-		for (const s of series) {
-			let last: Point | undefined;
-			for (const p of s.points) {
-				if (p.t > cutoff) break;
-				last = p;
+	// Reverse two-pointer sweep over sorted points + O(1) free-candidate counter
+	const sLen = series.length;
+	const ptr = new Int32Array(sLen);
+	const curRec = new Array<ProfileRecord | undefined>(sLen);
+	const curFree = new Uint8Array(sLen);
+	let freeCandidates = 0;
+	const syncSlot = (i: number) => {
+		const s = series[i]!;
+		const p = ptr[i]! >= 0 ? s.points[ptr[i]!] : undefined;
+		if (!p) {
+			if (curFree[i]) {
+				curFree[i] = 0;
+				freeCandidates--;
 			}
-			if (!last) continue;
-			const acc = Number(last.acc.toFixed(4));
-			records.push({
-				id: s.id,
-				level: s.level,
-				difficulty: s.c,
-				rks: fCompute.rks(acc, s.c),
-				acc,
-			});
+			curRec[i] = undefined;
+			return;
+		}
+		const acc = Number(p.acc.toFixed(4));
+		const isFree = acc >= PROFILE.rampFrom && acc < PROFILE.cap - EPS ? 1 : 0;
+		if (isFree !== curFree[i]) {
+			freeCandidates += isFree ? 1 : -1;
+			curFree[i] = isFree;
+		}
+		curRec[i] = {
+			id: s.id,
+			level: s.level,
+			difficulty: s.c,
+			rks: fCompute.rks(acc, s.c),
+			acc,
+		};
+	};
+	for (let i = 0; i < sLen; i++) {
+		ptr[i] = series[i]!.points.length - 1;
+		syncSlot(i);
+	}
+	for (const cutoff of order) {
+		for (let i = 0; i < sLen; i++) {
+			let idx = ptr[i]!;
+			const pts = series[i]!.points;
+			if (idx >= 0 && pts[idx]!.t > cutoff) {
+				while (idx >= 0 && pts[idx]!.t > cutoff) idx--;
+				ptr[i] = idx;
+				syncSlot(i);
+			}
+		}
+		if (freeCandidates < PROFILE.minFree) continue;
+		const records: ProfileRecord[] = [];
+		for (let i = 0; i < sLen; i++) {
+			const r = curRec[i];
+			if (r) records.push(r);
 		}
 		const built = poolOf(records);
 		if (built && built.free >= PROFILE.minFree) return { records, t: cutoff };

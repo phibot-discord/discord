@@ -15,9 +15,7 @@ export default defineCommand({
 		const got = await needSave(ctx);
 		if (!got) return;
 		const num = Math.max(1, Math.min(99, Number(options.count) || 19));
-		const { b19_list, phi } = await got.save.getB19(undefined, num, {
-			avgType: "none",
-		});
+		const { b19_list, phi } = got.save.getB19(num);
 		const lines: string[] = [];
 		lines.push(
 			`PlayerId: ${got.save.saveInfo.PlayerId} Rks: ${Number(got.save.saveInfo.summary.rankingScore).toFixed(4)}`,

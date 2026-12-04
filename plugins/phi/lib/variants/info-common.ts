@@ -2,7 +2,10 @@ import type { PhiLocale } from "../card-i18n.ts";
 import { fCompute } from "../fcompute.ts";
 import { escapeHtml } from "../html.ts";
 import { clipEm, fitFontPx, textEm } from "../text-fit.ts";
+import { extractLinePoints, num, richPlain, str } from "./shared.ts";
 import type { CardData } from "./types.ts";
+
+export { richPlain };
 
 const LEVELS = ["EZ", "HD", "IN", "AT"] as const;
 
@@ -151,32 +154,6 @@ export type InfoGeometry = {
 	acc: ChartBox;
 };
 
-function num(v: unknown, fallback = 0): number {
-	const n = Number(v);
-	return Number.isFinite(n) ? n : fallback;
-}
-
-function str(v: unknown): string {
-	return typeof v === "string" ? v : v == null ? "" : String(v);
-}
-
-const ENTITIES: Record<string, string> = {
-	"&amp;": "&",
-	"&lt;": "<",
-	"&gt;": ">",
-	"&quot;": '"',
-	"&#39;": "'",
-	"&nbsp;": " ",
-};
-
-export function richPlain(html: string): string {
-	return html
-		.replace(/<br\s*\/?>/gi, "\n")
-		.replace(/<[^>]*>/g, "")
-		.replace(/&[a-z#0-9]+;/gi, (m) => ENTITIES[m.toLowerCase()] ?? m)
-		.replace(/\r/g, "");
-}
-
 function lineCount(text: string, widthPx: number, px: number): number {
 	let lines = 0;
 	for (const para of text.split("\n")) {
@@ -280,13 +257,8 @@ export function buildChart(
 				(pad + innerH - (Math.max(0, Math.min(100, yPct)) / 100) * innerH) * 10,
 			) / 10,
 	});
-	const pts: { x: number; y: number }[] = [];
-	for (const seg of segs) {
-		if (!Array.isArray(seg) || seg.length < 4) continue;
-		const [x1, y1, x2, y2] = seg.map((v) => num(v));
-		if (!pts.length) pts.push(at(x1!, y1!));
-		pts.push(at(x2!, y2!));
-	}
+	const rawPts = extractLinePoints(segs);
+	const pts = rawPts.map((p) => at(p.x, p.y));
 	if (pts.length < 2) return null;
 	const line = pts.map((p, i) => `${i ? "L" : "M"}${p.x} ${p.y}`).join(" ");
 	const first = pts[0]!;

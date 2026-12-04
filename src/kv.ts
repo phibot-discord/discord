@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { evictOldest } from "../plugins/phi/lib/lru.ts";
 import { runInBackground } from "./background.ts";
-import { cfFetch } from "./cf-fetch.ts";
+import { cfFail, cfFetch } from "./cf-fetch.ts";
 import { logger } from "./logger.ts";
 import type { Kv } from "./sdk/index.ts";
 
@@ -140,16 +140,11 @@ function restRemote(cfg: KvConfig): RemoteKv {
 			const res = await cfFetch(`${base}/values/${encodeURIComponent(key)}`, {
 				headers,
 			});
-			if (res.status === 404) return undefined;
-			if (!res.ok) {
-				const text = await res.text().catch(() => "");
-				throw new Error(
-					`KV GET ${kvKeyLabel(key)} failed: ${res.status} ${text}`.slice(
-						0,
-						500,
-					),
-				);
+			if (res.status === 404) {
+				await res.body?.cancel().catch(() => undefined);
+				return undefined;
 			}
+			if (!res.ok) await cfFail(res, `KV GET ${kvKeyLabel(key)}`);
 			return (await res.text()) || undefined;
 		},
 		putRaw: async (key, value, ttlSec, opts) => {
@@ -162,15 +157,8 @@ function restRemote(cfg: KvConfig): RemoteKv {
 				body: value,
 				background: opts?.background,
 			});
-			if (!res.ok) {
-				const text = await res.text().catch(() => "");
-				throw new Error(
-					`KV PUT ${kvKeyLabel(key)} failed: ${res.status} ${text}`.slice(
-						0,
-						500,
-					),
-				);
-			}
+			if (!res.ok) await cfFail(res, `KV PUT ${kvKeyLabel(key)}`);
+			await res.body?.cancel().catch(() => undefined);
 		},
 		delRaw: async (key, opts) => {
 			const res = await cfFetch(`${base}/values/${encodeURIComponent(key)}`, {
@@ -178,15 +166,9 @@ function restRemote(cfg: KvConfig): RemoteKv {
 				headers,
 				background: opts?.background,
 			});
-			if (!res.ok && res.status !== 404) {
-				const text = await res.text().catch(() => "");
-				throw new Error(
-					`KV DELETE ${kvKeyLabel(key)} failed: ${res.status} ${text}`.slice(
-						0,
-						500,
-					),
-				);
-			}
+			if (!res.ok && res.status !== 404)
+				await cfFail(res, `KV DELETE ${kvKeyLabel(key)}`);
+			await res.body?.cancel().catch(() => undefined);
 		},
 		listRaw: async (prefix) => {
 			const names: string[] = [];
@@ -196,12 +178,7 @@ function restRemote(cfg: KvConfig): RemoteKv {
 				if (prefix) params.set("prefix", prefix);
 				if (cursor) params.set("cursor", cursor);
 				const res = await cfFetch(`${base}/keys?${params}`, { headers });
-				if (!res.ok) {
-					const text = await res.text().catch(() => "");
-					throw new Error(
-						`KV LIST failed: ${res.status} ${text}`.slice(0, 500),
-					);
-				}
+				if (!res.ok) await cfFail(res, "KV LIST");
 				const body = (await res.json()) as {
 					success?: boolean;
 					result?: { name: string }[];
@@ -217,10 +194,8 @@ function restRemote(cfg: KvConfig): RemoteKv {
 		},
 		ping: async () => {
 			const res = await cfFetch(`${base}/keys?limit=10`, { headers });
-			if (!res.ok) {
-				const text = await res.text().catch(() => "");
-				throw new Error(`KV ping failed: ${res.status} ${text}`.slice(0, 400));
-			}
+			if (!res.ok) await cfFail(res, "KV ping");
+			await res.body?.cancel().catch(() => undefined);
 		},
 	};
 }
@@ -231,9 +206,9 @@ const OVERLAY_MAX = 1_000;
 const OVERLAY_MAX_AGE_MS = 60_000;
 const OVERLAY_WRITE_MS = 5_000;
 const MISS_TTL_MS = 3_000;
-/** Bans are rare and set by the bot; a missing ban key is trusted for a minute */
-const BAN_MISS_TTL_MS = 60_000;
-const BAN_KEY = /:banSessionToken:/;
+/** Bans & bot cooldown config are rarely set; a missing key is trusted for a minute */
+const LONG_MISS_TTL_MS = 60_000;
+const LONG_MISS_KEY = /:ban(?:SessionToken)?:|^bot:cooldown$/;
 const MISS_MAX = 2_000;
 const BIND_KEY =
 	/:userToken:|:save:|:notes:|:hisb30:|:history:|:manualSave:|:webShare/;
@@ -294,6 +269,7 @@ export function createKv(remote: RemoteKv): KvBundle & { label: string } {
 	const knownMissing = new Map<string, number>();
 	const writeTail = new Map<string, Promise<unknown>>();
 	const readInflight = new Map<string, Promise<Envelope | undefined>>();
+	const deletedMidRead = new Set<string>();
 
 	const missFresh = (key: string) => {
 		const until = knownMissing.get(key);
@@ -307,7 +283,7 @@ export function createKv(remote: RemoteKv): KvBundle & { label: string } {
 		knownMissing.delete(key);
 		knownMissing.set(
 			key,
-			Date.now() + (BAN_KEY.test(key) ? BAN_MISS_TTL_MS : MISS_TTL_MS),
+			Date.now() + (LONG_MISS_KEY.test(key) ? LONG_MISS_TTL_MS : MISS_TTL_MS),
 		);
 		evictOldest(knownMissing, MISS_MAX);
 	};
@@ -366,7 +342,12 @@ export function createKv(remote: RemoteKv): KvBundle & { label: string } {
 		const pending = readInflight.get(key);
 		if (pending) return pending;
 		const job = (async () => {
+			const startedAt = Date.now();
 			const raw = await remote.getRaw(key);
+			const newer = overlay.get(key);
+			if (newer?.write && newer.at >= startedAt && alive(newer.env))
+				return newer.env;
+			if (deletedMidRead.has(key)) return undefined;
 			if (!raw) return undefined;
 			const envl = parseEnvelope(raw);
 			if (!alive(envl)) {
@@ -378,7 +359,10 @@ export function createKv(remote: RemoteKv): KvBundle & { label: string } {
 			clearMiss(key);
 			if (!BIND_KEY.test(key)) remember(key, envl, false);
 			return envl;
-		})().finally(() => readInflight.delete(key));
+		})().finally(() => {
+			readInflight.delete(key);
+			deletedMidRead.delete(key);
+		});
 		readInflight.set(key, job);
 		return job;
 	};
@@ -432,6 +416,7 @@ export function createKv(remote: RemoteKv): KvBundle & { label: string } {
 		const flat = keys.flat().filter(Boolean);
 		let n = 0;
 		for (const key of flat) {
+			if (readInflight.has(key)) deletedMidRead.add(key);
 			forget(key);
 			markMiss(key);
 			await enqueue(key, () => delRemote(key));

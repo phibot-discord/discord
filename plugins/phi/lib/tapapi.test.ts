@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { isTimeoutError } from "../../../src/outgoing.ts";
 import {
 	isRetryableTapNet,
-	isTimeoutError,
+	isTapApiFailure,
+	isTapRateLimited,
 	setTapHttpForTest,
 	TAPAPI_TIMEOUT_MS,
 	TapApiError,
@@ -98,6 +100,10 @@ test("CN TapTap is proxied; global TapTap is not", () => {
 	);
 	assert.equal(
 		tapCnProxyUrl("https://rak3ffdi.tds1.tapfiles.cn/gamesaves/abc/.save"),
+		"https://sync.phibot.dev/tap-proxy",
+	);
+	assert.equal(
+		tapCnProxyUrl("https://upload.qiniup.com/buckets/b/objects/a2V5/uploads"),
 		"https://sync.phibot.dev/tap-proxy",
 	);
 	assert.equal(
@@ -253,7 +259,13 @@ test("a 5xx is retried by undici twice, then reported", async () => {
 			res.end();
 		},
 		async (url, hits) => {
-			await assert.rejects(() => tapFetch(url), /TapAPI 503/);
+			await assert.rejects(
+				() => tapFetch(url),
+				(err: unknown) =>
+					err instanceof TapApiError &&
+					/TapAPI 503/.test(err.message) &&
+					!isTapRateLimited(err),
+			);
 			assert.equal(hits(), 3);
 		},
 	);
@@ -266,10 +278,43 @@ test("a 429 that outlasts the retries is a TapAPI failure, not a plain response"
 			res.end();
 		},
 		async (url, hits) => {
-			await assert.rejects(() => tapFetch(url), TapApiError);
+			await assert.rejects(
+				() => tapFetch(url),
+				(err: unknown) =>
+					err instanceof TapApiError &&
+					err.status === 429 &&
+					isTapRateLimited(err),
+			);
 			assert.equal(hits(), 3);
 		},
 	);
+});
+
+test("an error thrown by another copy of the module is still recognized", async () => {
+	const spec = "./tapapi.ts?copy=1";
+	const copy = (await import(spec)) as typeof import("./tapapi.ts");
+	assert.notEqual(copy.TapApiError, TapApiError);
+	const limited = new copy.TapApiError(
+		"TapAPI 429 Too Many Requests",
+		false,
+		429,
+	);
+	assert.equal(limited instanceof TapApiError, false);
+	assert.equal(isTapRateLimited(limited), true);
+	assert.equal(isTapApiFailure(limited), true);
+	assert.equal(
+		isTapRateLimited(new Error("wrapped", { cause: limited })),
+		true,
+	);
+	assert.equal(
+		isTapRateLimited(new copy.TapApiError("TapAPI 503", false, 503)),
+		false,
+	);
+	assert.equal(
+		isRetryableTapNet(new copy.TapApiError("TapAPI timed out", true)),
+		true,
+	);
+	assert.equal(isTapRateLimited(new Error("TapAPI 429")), false);
 });
 
 test("ordinary responses and POST bodies pass through the tap agent intact", async () => {

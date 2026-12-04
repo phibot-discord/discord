@@ -36,7 +36,16 @@ export class TtlLru<V> {
 	}
 
 	get(key: string): V | undefined {
-		return this.has(key) ? this.map.get(key)?.value : undefined;
+		const hit = this.map.get(key);
+		if (!hit) return undefined;
+		if (Date.now() >= hit.until) {
+			this.map.delete(key);
+			return undefined;
+		}
+		// Refresh LRU recency in one delete+set
+		this.map.delete(key);
+		this.map.set(key, hit);
+		return hit.value;
 	}
 
 	/** The stored value even when expired; never deletes */
@@ -45,9 +54,16 @@ export class TtlLru<V> {
 	}
 
 	set(key: string, value: V, ttlMs: number) {
+		const now = Date.now();
 		this.map.delete(key);
-		this.map.set(key, { until: Date.now() + ttlMs, value });
-		evictOldest(this.map, this.max);
+		this.map.set(key, { until: now + ttlMs, value });
+		if (this.map.size > this.max) {
+			// Sweep expired entries before evicting live LRU keys
+			for (const [k, entry] of this.map) {
+				if (now >= entry.until) this.map.delete(k);
+			}
+			evictOldest(this.map, this.max);
+		}
 	}
 
 	delete(key: string) {

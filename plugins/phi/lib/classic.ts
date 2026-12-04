@@ -3,24 +3,13 @@ import { cardCopy } from "./card-i18n.ts";
 import { type LineSeg, percentLineChartSvg } from "./charts.ts";
 import { knobNum } from "./knobs.ts";
 import { fitEm, fitFontPx, splitTwoLines, textEm } from "./text-fit.ts";
+import { decodeHtmlEntities } from "./variants/shared.ts";
 import type { CardData, VariantContext } from "./variants/types.ts";
 
 type Row = Record<string, unknown>;
 
-function decodeHtmlText(raw: string) {
-	return raw
-		.replace(/&amp;/g, "&")
-		.replace(/&lt;/g, "<")
-		.replace(/&gt;/g, ">")
-		.replace(/&quot;/g, '"')
-		.replace(/&#(\d+);/g, (_n, d: string) => String.fromCharCode(Number(d)))
-		.replace(/&#x([0-9a-f]+);/gi, (_n, h: string) =>
-			String.fromCharCode(parseInt(h, 16)),
-		);
-}
-
 function printed(value: unknown): string {
-	return decodeHtmlText(artImports.$escape(value)).trim();
+	return decodeHtmlEntities(artImports.$escape(value)).trim();
 }
 
 export function stripInlineFilters(html: string) {
@@ -53,7 +42,8 @@ const NAME_BOX_H = 64;
 function rksBoxRight(rks: string, sd: string) {
 	const px = knobNum("--b30-rks-font-size", 20.8);
 	const text =
-		textEm(decodeHtmlText(rks)) * px + textEm(decodeHtmlText(sd)) * px * 0.72;
+		textEm(decodeHtmlEntities(rks)) * px +
+		textEm(decodeHtmlEntities(sd)) * px * 0.72;
 	return (
 		knobNum("--b30-rks-left", 153) +
 		knobNum("--b30-rks-pad-left", 15) +
@@ -70,7 +60,7 @@ function nameStyle(name: string, rks: string, sd: string): string {
 	const maxPx = knobNum("--b30-name-font-size", 32);
 	const lines = name
 		.split(/<br\s*\/?>/i)
-		.map((line) => decodeHtmlText(line.replace(/<[^>]*>/g, "")).trim());
+		.map((line) => decodeHtmlEntities(line.replace(/<[^>]*>/g, "")).trim());
 	const em = Math.max(...lines.map(textEm)) * (/<b>/i.test(name) ? 1.06 : 1);
 	const centre = (NAME_LEFT + NAME_RIGHT) / 2;
 	const centred = 2 * Math.min(centre - left, NAME_RIGHT - centre);
@@ -247,8 +237,8 @@ function prepareB19(data: CardData, ctx: VariantContext): CardData {
 		gameuser: { ...user, PlayerId: name, data: dataLine(user.data) },
 		nameStyle: nameStyle(
 			name,
-			`${artImports.$escape((user.rks as number).toFixed(4))}${sd ? " " : ""}`,
-			sd ? `±${(data.rksStddev as number).toFixed(2)}` : "",
+			`${artImports.$escape(Number(user.rks || 0).toFixed(4))}${sd ? " " : ""}`,
+			sd ? `±${Number(data.rksStddev || 0).toFixed(2)}` : "",
 		),
 		statsTable: {
 			labW,

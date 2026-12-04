@@ -1,22 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { JARO_PUNCT, jaroWinkler, jaroWinklerDistance } from "./jaro.ts";
+import { JARO_PUNCT, jaroWinkler } from "./jaro.ts";
 
-test("jaroWinklerDistance ignores case, punctuation and surrounding space", () => {
-	assert.equal(jaroWinklerDistance("Rrhar'il", "rrharil"), 1);
-	assert.equal(jaroWinklerDistance("  Igallta ", "Igallta"), 1);
-	assert.equal(jaroWinklerDistance("【狂喜蘭舞】", "狂喜蘭舞"), 1);
-	assert.equal(jaroWinklerDistance("!!!", "abc"), 0);
-	assert.equal(jaroWinklerDistance("", ""), 1);
-});
-
-test("jaroWinklerDistance keeps phi-plugin's scores", () => {
-	assert.equal(jaroWinklerDistance("MARTHA", "MARHTA").toFixed(4), "0.9611");
-	assert.equal(jaroWinklerDistance("DIXON", "DICKSONX").toFixed(4), "0.8133");
-	assert.equal(jaroWinklerDistance("abc", "xyz"), 0);
-	// Short strings clear the usual 0.85 cut on one shared prefix character,
-	// which is why song search only runs Jaro-Winkler on queries of 3+ characters
-	assert.ok(jaroWinklerDistance("7", "70") >= 0.85);
+test("jaroWinkler keeps phi-plugin's scores", () => {
+	assert.equal(jaroWinkler("MARTHA", "MARHTA").toFixed(4), "0.9611");
+	assert.equal(jaroWinkler("DIXON", "DICKSONX").toFixed(4), "0.8133");
+	assert.equal(jaroWinkler("abc", "xyz"), 0);
+	// Short strings clear the 0.85 cut on one shared prefix character, so song search needs 3+ characters
+	assert.ok(jaroWinkler("7", "70") >= 0.85);
 });
 
 test("JARO_PUNCT is safe to reuse with replace", () => {

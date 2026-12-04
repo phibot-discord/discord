@@ -9,7 +9,20 @@ import {
 	type RankParts,
 	rankLines,
 } from "./b19-common.ts";
+import {
+	type FittedRank,
+	fitRankLine,
+	GRADES,
+	levelClass,
+	num,
+	paddedScore,
+	richTextLines,
+	str,
+	truncateEm,
+} from "./shared.ts";
 import type { CardData, CardVariant, VariantContext } from "./types.ts";
+
+export { paddedScore, richTextLines, truncateEm };
 
 const WIDTH = 1200;
 
@@ -203,36 +216,6 @@ type LooseRow = {
 	cross?: unknown;
 };
 
-const GRADES = new Set(["phi", "FC", "V", "S", "A", "B", "C", "F", "NEW"]);
-const LEVELS = new Set(["EZ", "HD", "IN", "AT", "LEGACY"]);
-
-function num(v: unknown, fallback = 0): number {
-	const n = Number(v);
-	return Number.isFinite(n) ? n : fallback;
-}
-
-function str(v: unknown): string {
-	return typeof v === "string" ? v : v == null ? "" : String(v);
-}
-
-export function paddedScore(score: unknown): { lead: string; rest: string } {
-	const n = Math.min(1_000_000, Math.max(0, Math.round(num(score))));
-	const rest = String(n);
-	return { lead: "0".repeat(7 - rest.length), rest };
-}
-
-export function truncateEm(text: string, maxEm: number): string {
-	if (textEm(text) <= maxEm) return text;
-	const chars = [...text];
-	let em = textEm("…");
-	let end = 0;
-	while (end < chars.length && em + textEm(chars[end]!) <= maxEm) {
-		em += textEm(chars[end]!);
-		end++;
-	}
-	return `${chars.slice(0, end).join("").trimEnd()}…`;
-}
-
 export type FittedTitle = { lines: string[]; px: number; clip: boolean };
 
 export function fitTitle(title: string, widthPx: number): FittedTitle {
@@ -252,25 +235,6 @@ export function fitTitle(title: string, widthPx: number): FittedTitle {
 	// Last resort: two wrapped lines at the minimum size, ending in "…"
 	const budget = (widthPx / TITLE_MIN_PX) * 1.85;
 	return { lines: [truncateEm(text, budget)], px: TITLE_MIN_PX, clip: true };
-}
-
-function decodeEntities(s: string): string {
-	return s
-		.replace(/&nbsp;/g, " ")
-		.replace(/&lt;/g, "<")
-		.replace(/&gt;/g, ">")
-		.replace(/&quot;/g, '"')
-		.replace(/&#39;/g, "'")
-		.replace(/&amp;/g, "&");
-}
-
-export function richTextLines(html: string): string[] {
-	return decodeEntities(
-		html.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]*>/g, ""),
-	)
-		.split("\n")
-		.map((line) => line.trim())
-		.filter(Boolean);
 }
 
 export function fitName(
@@ -351,23 +315,11 @@ export function avgLabel(
 	return copy.avgAll;
 }
 
-export type TableRank = RankParts & { px: number; showOf: boolean };
+export type TableRank = FittedRank;
 
 export function fitRank(parts: RankParts, widthPx = RANK_W): TableRank {
-	const lineW = (px: number, withOf: boolean) =>
-		(parts.tag ? textEm(parts.tag) * px + RANK_GAP.tag : 0) +
-		// The position is bold: ~10% wider than text-fit's regular widths
-		textEm(parts.pos) * px * 1.1 +
-		(withOf ? RANK_GAP.of + textEm(parts.of) * px : 0) +
-		(parts.pct ? (parts.pos ? RANK_GAP.pct : 0) + textEm(parts.pct) * px : 0);
-	const showOf = Boolean(parts.of);
-	for (const px of RANK_PX)
-		if (lineW(px, showOf) <= widthPx) return { ...parts, px, showOf };
-	return { ...parts, px: RANK_PX[RANK_PX.length - 1]!, showOf: false };
-}
-
-function levelClass(rank: string) {
-	return LEVELS.has(rank) ? rank.toLowerCase() : "unknown";
+	// The position is bold: ~10% wider than text-fit's regular widths
+	return fitRankLine(parts, widthPx, RANK_PX, RANK_GAP, 1.1);
 }
 
 // Coarser than save.ts suggestType

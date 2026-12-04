@@ -28,7 +28,6 @@ import {
 
 type Call = { path: string; body: Record<string, unknown> };
 
-/** The queries one allAccRank call sent ([] when there was no such call) */
 function queriesOf(call: Call | undefined) {
 	return (call?.body.queries ?? []) as { songId: string; acc: number }[];
 }
@@ -187,8 +186,7 @@ test("normalizeAccRank reads the one-dimension array and the {all,b30} object", 
 		q.slice(0, 1),
 	);
 	assert.deepEqual(two?.b30, [{ better: 1, total: 10 }]);
-	// A level phib19 has no records for: totalCount 0, a real "none". A shifted
-	// row is not trusted (null: asked again soon)
+	// totalCount 0 is a real "none"; a shifted row is not trusted (null: asked again soon)
 	assert.deepEqual(
 		normalizeAccRank(
 			[
@@ -375,7 +373,6 @@ test("rankRows returns the rows of the chunks that answered when another chunk f
 	const kv = memKv();
 	const ok = fakePhib19();
 	let n = 0;
-	// The second chunk times out; the first answers
 	const flaky = async (path: string, body: unknown) => {
 		n++;
 		if (n === 2) throw new Error("The operation was aborted due to timeout");
@@ -395,13 +392,11 @@ test("rankRows returns the rows of the chunks that answered when another chunk f
 		rows: Record<string, unknown>;
 	};
 	assert.equal(Object.keys(blob.rows).length, 10);
-	// Moments later: the failure isn't retried, but the 10 rows are still drawn
 	const again = await rankRows(rows, { db: kv.db }, { post: flaky, known });
 	assert.equal(n, 2);
 	assert.equal(again.partial, true);
 	assert.equal(again.rows.size, 10);
 	assert.equal(peekRankRows(rows).rows.size, 10);
-	// Another instance later on: the blob answers 10 rows, only 5 are asked for
 	resetLeaderboardForTest();
 	const out = await rankRows(rows, { db: kv.db }, { post: ok.post, known });
 	assert.equal(out.partial, false);
@@ -420,7 +415,6 @@ test("an owner's rank rows merge across cards: rows from an earlier card are reu
 	);
 	await tick();
 	assert.deepEqual(kv.sets, ["phi:lb:rank:v2:u1:all"]);
-	// Another instance, another row set (a new count, a new score): only "c" is asked
 	resetLeaderboardForTest();
 	const out = await rankRows(
 		[row("b"), row("c")],
@@ -442,7 +436,6 @@ test("an owner's rank rows merge across cards: rows from an earlier card are reu
 		Object.keys(blob.rows).sort(),
 		[rankKey(row("a")), rankKey(row("b")), rankKey(row("c"))].sort(),
 	);
-	// A band has its own blob
 	await rankRows(
 		[row("a")],
 		{ db: kv.db, owner: "u1", band: { minRks: 16.25, maxRks: 16.35 } },
@@ -460,7 +453,6 @@ test("rows a card got stay on the next card when that card's lookup fails", asyn
 		rank: "IN",
 		acc: 90 + i / 10,
 	}));
-	// The first card: every row answered
 	const first = await rankRows(
 		rows,
 		{ db: kv.db, owner: "u1" },
@@ -468,7 +460,6 @@ test("rows a card got stay on the next card when that card's lookup fails", asyn
 	);
 	assert.equal(first.rows.size, 12);
 	await tick();
-	// The next card, on a fresh instance, adds a row and phib19 is down: the 12 still draw
 	resetLeaderboardForTest();
 	const down = fakePhib19({ fail: true });
 	const extra = { songId: "new", rank: "AT", acc: 99 };
@@ -496,7 +487,6 @@ test("a row past its 6 h is asked again, but still drawn while the new answer is
 			v: 2,
 			rows: {
 				[rankKey(q)]: [5, 500, Date.now() - day],
-				// Past the 7-day fallback: dropped
 				[rankKey({ ...q, songId: "gone" })]: [1, 9, Date.now() - 8 * day],
 			},
 		}),
@@ -517,7 +507,6 @@ test("a row past its 6 h is asked again, but still drawn while the new answer is
 		better: 5,
 		total: 500,
 	});
-	// Once phib19 answers, the new row replaces it
 	resetLeaderboardForTest();
 	const ok = fakePhib19();
 	const fresh = await rankRows(
@@ -571,7 +560,6 @@ test("an unusable row is missing (partial) and not stored; totalCount 0 is an an
 			status: 200,
 			body: {
 				data: [
-					// Shifted: names another song
 					{ songId: "zzz.0", rank: "IN", betterCount: 1, totalCount: 9 },
 					{ ...q[1], betterCount: 0, totalCount: 0 },
 				],
@@ -608,11 +596,55 @@ test("a slot gate runs at most `limit` jobs and refuses past its queue", async (
 	const jobs = Array.from({ length: 5 }, () => run(job));
 	await assert.rejects(
 		run(job),
-		(err) => err instanceof LeaderboardError && err.code === "breaker",
+		(err) => err instanceof LeaderboardError && err.code === "busy",
 	);
 	assert.deepEqual(await Promise.all(jobs), [1, 1, 1, 1, 1]);
 	assert.equal(peak, 2);
 	assert.equal(await run(job), 1);
+});
+
+test("a full local queue is busy, not a phib19 failure: nothing is cached and the next try is sent", async () => {
+	let release!: () => void;
+	const held = new Promise<void>((r) => {
+		release = r;
+	});
+	const hold = async () => {
+		await held;
+		return {
+			status: 200,
+			body: { data: { AT: { total: 1, apCount: 0, fcCount: 0 } } },
+		};
+	};
+	// 4 in flight + 48 waiting fill the allAccRank/songApFcCount gate
+	const fillers = Array.from({ length: 52 }, (_, i) =>
+		songApFc(`hold${i}`, {}, { post: hold, known }),
+	);
+	await tick();
+	const fake = fakePhib19();
+	const rows = [{ songId: "a.0", rank: "IN", acc: 97 }];
+	try {
+		const full = await rankRows(rows, {}, { post: fake.post, known });
+		assert.equal(full.error?.code, "busy");
+		assert.equal(full.rows.size, 0);
+		assert.deepEqual(
+			await leaderboardJson(
+				{ chart: "b.0", level: "AT", acc: 97 },
+				{},
+				{ post: fake.post, known },
+			),
+			{ status: 503, body: { error: "upstream_busy" } },
+		);
+		assert.equal(fake.calls.length, 0);
+	} finally {
+		// The gate is module-wide: drain it even when an assertion fails
+		release();
+		await Promise.all(fillers);
+	}
+	// Neither the row set nor the endpoint is held back once the queue drains
+	const again = await rankRows(rows, {}, { post: fake.post, known });
+	assert.equal(fake.calls.length, 1);
+	assert.equal(again.error, undefined);
+	assert.equal(again.rows.get(rankKey(rows[0]!))?.better, 3);
 });
 
 test("phib19 requests wait for a slot (4 at once) before they are sent", async () => {
@@ -664,7 +696,6 @@ test("summarizeBoard counts AP by score, FC including AP, and bins the non-AP re
 	const rows = [
 		{ acc: 100, score: 1000000, fc: true },
 		{ acc: 100, score: 1000000, fc: false },
-		// 4 dp rounding: a non-AP that reads 100
 		{ acc: 100, score: 999990, fc: true },
 		...Array.from({ length: 97 }, (_, i) => ({
 			acc: 99.9 - i * 0.1,
@@ -734,18 +765,15 @@ test("a song phib19 doesn't know is an empty board and no counts, not a failure"
 			},
 		};
 	};
-	// Not in the catalog: nothing is sent
 	const off = { post, known: () => false };
 	assert.equal((await songBoard("New.Song", "IN", {}, off)).n, 0);
 	assert.deepEqual(await songApFc("New.Song", {}, off), {});
 	assert.equal(calls.length, 0);
-	// In the catalog, but phib19 400s naming songId: remembered, not asked again
 	assert.equal((await songBoard("Sp.Song", "IN", {}, { post, known })).n, 0);
 	assert.deepEqual(await songApFc("Sp.Song", {}, { post, known }), {});
 	assert.equal(calls.length, 1);
 	assert.equal((await songBoard("Sp.Song", "AT", {}, { post, known })).n, 0);
 	assert.equal(calls.length, 1);
-	// A 400 about something else stays a failure
 	const other = async () => ({
 		status: 400,
 		body: { details: [{ path: ["rank"] }] },
@@ -822,7 +850,6 @@ test("leaderboardJson answers rank, population and AP/FC; upstream trouble is a 
 		chart: "Song.X.0",
 		level: "AT",
 		acc: 97.5,
-		// The fake counts 100 − ⌊97.5⌋ = 3 records better: rank 4 of 1,001
 		rank: 4,
 		of: 1001,
 		percent: Math.round((4 / 1001) * 100 * 1e4) / 1e4,
@@ -872,7 +899,6 @@ test("leaderboardJson leaves out a failed band instead of failing the answer", a
 	assert.equal(res.status, 200);
 	assert.equal((res.body as { rank: number }).rank, 4);
 	assert.ok(!("band" in res.body));
-	// No records on the chart: a 404, not a 503
 	resetLeaderboardForTest();
 	const none = await leaderboardJson(
 		{ chart: "New.Song.0", level: "AT", acc: 97.5 },
@@ -942,7 +968,6 @@ test("too many uncached leaderboardJson lookups at once are refused; cached ones
 	open();
 	await Promise.all(background);
 	assert.equal((await ask(90)).status, 200);
-	// Room again: 80 is looked up now (and is late like the others were)
 	close();
 	assert.deepEqual(await ask(80), {
 		status: 503,

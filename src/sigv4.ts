@@ -43,6 +43,30 @@ function hmac(key: string | Buffer, data: string): Buffer {
 	return createHmac("sha256", key).update(data).digest();
 }
 
+const SIGNING_KEY_CACHE_MAX = 16;
+const signingKeyCache = new Map<string, Buffer>();
+
+function signingKey(
+	secretAccessKey: string,
+	day: string,
+	region: string,
+	service: string,
+): Buffer {
+	const cacheKey = `${day}\0${region}\0${service}\0${secretAccessKey}`;
+	const hit = signingKeyCache.get(cacheKey);
+	if (hit) return hit;
+	const key = hmac(
+		hmac(hmac(hmac(`AWS4${secretAccessKey}`, day), region), service),
+		"aws4_request",
+	);
+	if (signingKeyCache.size >= SIGNING_KEY_CACHE_MAX) {
+		const oldest = signingKeyCache.keys().next().value;
+		if (oldest !== undefined) signingKeyCache.delete(oldest);
+	}
+	signingKeyCache.set(cacheKey, key);
+	return key;
+}
+
 export function signV4(req: SigV4Request): string {
 	const names = Object.keys(req.headers)
 		.map((name) => name.toLowerCase())
@@ -70,13 +94,7 @@ export function signV4(req: SigV4Request): string {
 		scope,
 		sha256Hex(canonical),
 	].join("\n");
-	const key = hmac(
-		hmac(
-			hmac(hmac(`AWS4${req.secretAccessKey}`, day), req.region),
-			req.service,
-		),
-		"aws4_request",
-	);
+	const key = signingKey(req.secretAccessKey, day, req.region, req.service);
 	const signature = createHmac("sha256", key).update(toSign).digest("hex");
 	return `AWS4-HMAC-SHA256 Credential=${req.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
 }

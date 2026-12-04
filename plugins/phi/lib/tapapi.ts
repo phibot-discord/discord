@@ -1,6 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { logger } from "../../../src/logger.ts";
 import {
+	errChain,
+	errCode,
+	isTimeoutError,
 	type OutgoingInit,
 	outgoingAgent,
 	outgoingFetch,
@@ -14,7 +17,38 @@ export const TAPAPI_QR_POLL_TIMEOUT_MS = 15_000;
 const TAPAPI_MAX_ATTEMPTS = 4;
 const TAP_RETRY_METHODS = new Set(["GET", "HEAD", "OPTIONS", "PUT", "DELETE"]);
 const TAP_CN_HOST = /(?:^|\.)tapapis\.cn$|(?:^|\.)tapfiles\.cn$/i;
+/** The game's save uploads; also proxied, as the CN tap-proxy reaches it */
+export const QINIU_HOST = /(?:^|\.)qiniup\.com$/i;
 const DEFAULT_TAP_PROXY = `${PHI_SYNC_ORIGIN}/tap-proxy`;
+
+export type TapLoginRegion = {
+	clientId: string;
+	appKey: string;
+	webHost: string;
+	apiHost: string;
+	lcBase: string;
+};
+
+const CN_LOGIN: TapLoginRegion = {
+	clientId: "rAK3FfdieFob2Nn8Am",
+	appKey: "Qr9AEqtuoSVS3zeD6iVbM4ZC0AtkJcQ89tywVyi0",
+	webHost: "https://accounts.tapapis.cn",
+	apiHost: "https://open.tapapis.cn",
+	lcBase: "https://rak3ffdi.cloud.tds1.tapapis.cn/1.1",
+};
+
+const GB_LOGIN: TapLoginRegion = {
+	clientId: "kviehleldgxsagpozb",
+	appKey: "tG9CTm0LDD736k9HMM9lBZrbeBGRmUkjSfNLDNib",
+	webHost: "https://accounts.tapapis.com",
+	apiHost: "https://open.tapapis.com",
+	lcBase: "https://kviehlel.cloud.ap-sg.tapapis.com/1.1",
+};
+
+/** LeanCloud/TapTap app credentials and hosts per region */
+export function tapRegion(isGlobal: boolean): TapLoginRegion {
+	return isGlobal ? GB_LOGIN : CN_LOGIN;
+}
 
 function tapProxyBase(): string {
 	const raw = process.env.TAP_PROXY_URL;
@@ -28,7 +62,7 @@ export function tapCnProxyUrl(url: string | URL): string | undefined {
 	if (!base) return;
 	try {
 		const host = (typeof url === "string" ? new URL(url) : url).hostname;
-		if (!TAP_CN_HOST.test(host)) return;
+		if (!TAP_CN_HOST.test(host) && !QINIU_HOST.test(host)) return;
 		return base;
 	} catch {
 		return;
@@ -91,44 +125,38 @@ export function setTapHttpForTest(fn?: TapHttp) {
 
 export class TapApiError extends Error {
 	readonly timeout: boolean;
+	readonly status?: number;
 
-	constructor(message: string, timeout = false) {
+	constructor(message: string, timeout = false, status?: number) {
 		super(message);
 		this.name = "TapApiError";
 		this.timeout = timeout;
+		this.status = status;
 	}
 }
 
-export function isTimeoutError(err: unknown): boolean {
-	let cur: unknown = err;
-	for (let i = 0; i < 4 && cur; i++) {
-		if (!(cur instanceof Error)) return false;
-		if (
-			cur.name === "TimeoutError" ||
-			cur.name === "AbortError" ||
-			cur.name === "ConnectTimeoutError" ||
-			cur.name === "HeadersTimeoutError" ||
-			cur.name === "BodyTimeoutError"
-		) {
-			return true;
-		}
-		const code = (cur as { code?: string }).code;
-		if (typeof code === "string" && /TIMEOUT/i.test(code)) return true;
-		if (/timeout|timed out|aborted/i.test(cur.message)) return true;
-		cur = cur.cause;
-	}
-	return false;
+export function isTapApiError(err: unknown): err is TapApiError {
+	return err instanceof Error && err.name === "TapApiError";
 }
 
 function toTapApiError(err: unknown): TapApiError {
-	if (err instanceof TapApiError) return err;
+	if (isTapApiError(err)) return err;
 	const timeout = isTimeoutError(err);
 	const message = err instanceof Error ? err.message : "TapAPI request failed";
 	return new TapApiError(timeout ? "TapAPI timed out" : message, timeout);
 }
 
 export function isTapApiFailure(err: unknown): boolean {
-	return err instanceof TapApiError || isTimeoutError(err);
+	return isTapApiError(err) || isTimeoutError(err);
+}
+
+/** TapTap answered 429 Too Many Requests, after undici's own retries */
+export function isTapRateLimited(err: unknown): boolean {
+	for (let cur = err, i = 0; cur && i < 4; i++) {
+		if (isTapApiError(cur)) return cur.status === 429;
+		cur = (cur as { cause?: unknown }).cause;
+	}
+	return false;
 }
 
 type TapWaitStore = { notify: () => void; sent: boolean };
@@ -142,35 +170,9 @@ export function withTapWait<T>(
 	return tapWait.run({ notify, sent: false }, fn);
 }
 
-function errCode(err: unknown): string | undefined {
-	return err && typeof err === "object" && "code" in err
-		? String((err as { code?: unknown }).code || "")
-		: undefined;
-}
-
-function errChain(err: unknown): string {
-	const bits: string[] = [];
-	let cur: unknown = err;
-	for (let i = 0; i < 5 && cur; i++) {
-		if (cur instanceof Error) {
-			const code = errCode(cur);
-			bits.push(
-				[cur.name, cur.message, code]
-					.filter((p) => p && p !== "undefined")
-					.join(" "),
-			);
-			cur = cur.cause;
-			continue;
-		}
-		bits.push(String(cur));
-		break;
-	}
-	return bits.join(" <- ") || String(err);
-}
-
 /** Kernel SYN to TapTap often dies ~15s; undici's 30s connect timer never fires */
 export function isRetryableTapNet(err: unknown): boolean {
-	if (err instanceof TapApiError) return err.timeout;
+	if (isTapApiError(err)) return err.timeout;
 	let cur: unknown = err;
 	for (let i = 0; i < 4 && cur; i++) {
 		if (!(cur instanceof Error)) return false;
@@ -235,7 +237,11 @@ export async function tapFetch(
 			// undici already retried these (idempotent methods): TapTap is unavailable
 			if (res.status >= 500 || res.status === 429) {
 				logger.warn(`tap ${method} ${tapUrl(url)} ${res.status} ${ms}ms`);
-				throw new TapApiError(`TapAPI ${res.status} ${res.statusText}`);
+				throw new TapApiError(
+					`TapAPI ${res.status} ${res.statusText}`,
+					false,
+					res.status,
+				);
 			}
 			if (!res.ok) {
 				const text = await res.text().catch(() => "");
@@ -247,13 +253,14 @@ export async function tapFetch(
 				}
 				return new Response(text || null, {
 					status: res.status,
+					statusText: res.statusText,
 					headers: res.headers,
 				});
 			}
 			return res;
 		} catch (err) {
 			last = err;
-			if (err instanceof TapApiError && /TapAPI \d+/.test(err.message)) {
+			if (isTapApiError(err) && /TapAPI \d+/.test(err.message)) {
 				throw err;
 			}
 			const elapsed = Math.round(performance.now() - started);

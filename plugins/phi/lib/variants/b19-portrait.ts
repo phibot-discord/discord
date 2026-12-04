@@ -9,7 +9,20 @@ import {
 	type RankParts,
 	rankLines,
 } from "./b19-common.ts";
+import {
+	decodeHtmlEntities as decodeEntities,
+	type FittedRank,
+	fitRankLine,
+	fmtFixed as fixed,
+	richTextLines as nameLines,
+	optNum as num,
+	LEVELS as RANKS,
+	GRADES as RATINGS,
+	truncateEm,
+} from "./shared.ts";
 import type { CardData, CardVariant, VariantContext } from "./types.ts";
+
+export { nameLines, truncateEm };
 
 // CSS px; keep in sync with b19-portrait.css
 export const GEOMETRY = {
@@ -54,9 +67,6 @@ const CHIP_MAX_PX = 22;
 /** text-fit is calibrated for weight 400; synthesized bold and kerning drift need slack */
 const SLACK = 0.95;
 const BOLD_SLACK = 0.88;
-
-const RATINGS = new Set(["phi", "V", "S", "A", "B", "C", "F", "FC", "NEW"]);
-const RANKS = new Set(["EZ", "HD", "IN", "AT", "LEGACY"]);
 
 // Measured on renders; keep in sync with b19-portrait.css (`rows.compact` is `.is-compact`)
 const HEIGHTS = {
@@ -224,37 +234,12 @@ export type ChartRowView = {
 	peerRanks: RankView[];
 };
 
-export type RankView = RankParts & { px: number; showOf: boolean };
+export type RankView = FittedRank;
 
 export type RowView =
 	| ChartRowView
 	| { type: "empty"; label: string }
 	| { type: "overflow"; note: string };
-
-const num = (v: unknown) => {
-	if (v == null || v === "") return undefined;
-	const n = typeof v === "number" ? v : Number(v);
-	return Number.isFinite(n) ? n : undefined;
-};
-
-const fixed = (v: unknown, dp: number, fallback = "—") => {
-	const n = num(v);
-	return n == null ? fallback : n.toFixed(dp);
-};
-
-export function truncateEm(text: string, widthEm: number): string {
-	if (textEm(text) <= widthEm) return text;
-	const budget = widthEm - textEm("…");
-	let out = "";
-	let em = 0;
-	for (const ch of text) {
-		const w = textEm(ch);
-		if (em + w > budget) break;
-		out += ch;
-		em += w;
-	}
-	return `${out.trimEnd()}…`;
-}
 
 const CJK =
 	/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/;
@@ -377,24 +362,6 @@ export function fillTwoLines(text: string, lineEm: number): string[] {
 	const first = chars.slice(0, cut).join("").trimEnd();
 	const rest = chars.slice(cut).join("").trim();
 	return rest ? [first, truncateEm(rest, lineEm)] : [first];
-}
-
-function decodeEntities(s: string) {
-	return s
-		.replace(/&nbsp;/g, " ")
-		.replace(/&lt;/g, "<")
-		.replace(/&gt;/g, ">")
-		.replace(/&quot;/g, '"')
-		.replace(/&#39;|&apos;/g, "'")
-		.replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
-		.replace(/&amp;/g, "&");
-}
-
-export function nameLines(html: string): string[] {
-	return html
-		.split(/<br\s*\/?>/i)
-		.map((line) => decodeEntities(line.replace(/<[^>]*>/g, "")).trim())
-		.filter(Boolean);
 }
 
 export function breakHtmlAt(html: string, index: number): string {
@@ -551,16 +518,13 @@ export function fitRank(
 	widthPx: number = GEOMETRY.infoW,
 ): RankView {
 	const { rankTagGapW, rankGapW, rankPctGapW } = GEOMETRY;
-	const width = widthPx * SLACK;
-	const lineW = (px: number, withOf: boolean) =>
-		(parts.tag ? textEm(parts.tag) * px + rankTagGapW : 0) +
-		(textEm(parts.pos) * px) / BOLD_SLACK +
-		(withOf ? textEm(parts.of) * px + rankGapW : 0) +
-		(parts.pct ? (parts.pos ? rankPctGapW : 0) + textEm(parts.pct) * px : 0);
-	const showOf = Boolean(parts.of);
-	for (const px of RANK_PX)
-		if (lineW(px, showOf) <= width) return { ...parts, px, showOf };
-	return { ...parts, px: RANK_PX[RANK_PX.length - 1]!, showOf: false };
+	return fitRankLine(
+		parts,
+		widthPx * SLACK,
+		RANK_PX,
+		{ tag: rankTagGapW, of: rankGapW, pct: rankPctGapW },
+		1 / BOLD_SLACK,
+	);
 }
 
 function chartRow(

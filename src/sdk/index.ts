@@ -129,12 +129,6 @@ export type ModalSpec = {
 	fields: ModalField[];
 };
 
-export type CollectOptions = {
-	timeoutMs?: number;
-	max?: number;
-	filter?: (content: string) => boolean;
-};
-
 export type CommandDefinition = {
 	name?: string;
 	description: string;
@@ -172,7 +166,6 @@ export type Context = {
 	reply: (payload: ReplyPayload | string) => Promise<void>;
 	defer: (ephemeral?: boolean) => Promise<void>;
 	showModal: (spec: ModalSpec) => Promise<Record<string, string> | undefined>;
-	collect: (opts?: CollectOptions) => Promise<string | undefined>;
 	render: (
 		id: string,
 		data?: Record<string, unknown>,

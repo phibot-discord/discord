@@ -1,7 +1,22 @@
 import type { PhiLocale } from "../card-i18n.ts";
 import { getInfo } from "../get-info.ts";
 import { fitEm, textEm } from "../text-fit.ts";
+import {
+	truncateEm as clipEm,
+	extractLinePoints,
+	levelClass,
+	list,
+	optNum as num,
+	paddedScore,
+	rec,
+	regroupBoxes,
+	richPlain,
+	snapChartMap,
+	str,
+} from "./shared.ts";
 import type { CardData, CardVariant, VariantContext } from "./types.ts";
+
+export { clipEm };
 
 const COPY = {
 	en: {
@@ -133,9 +148,8 @@ const CHART_H = 150;
 const CHART_PAD_X = 10;
 const CHART_PAD_Y = 12;
 
-const RANKS = ["EZ", "HD", "IN", "AT", "LEGACY"];
 // "NEW" (score 0) is left out: entries without an old record get their own NEW tag
-const GRADES = ["phi", "FC", "V", "S", "A", "B", "C", "F"];
+const GRADES = new Set(["phi", "FC", "V", "S", "A", "B", "C", "F"]);
 
 type Delta = { text: string; cls: string };
 
@@ -220,39 +234,6 @@ export type ConstLookup = (
 	rank: string,
 	song: string,
 ) => number | undefined;
-
-function num(v: unknown): number | undefined {
-	const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN;
-	return Number.isFinite(n) ? n : undefined;
-}
-
-function str(v: unknown): string {
-	return typeof v === "string" ? v : v == null ? "" : String(v);
-}
-
-function rec(v: unknown): Record<string, unknown> {
-	return v && typeof v === "object" && !Array.isArray(v)
-		? (v as Record<string, unknown>)
-		: {};
-}
-
-function list(v: unknown): unknown[] {
-	return Array.isArray(v) ? v : [];
-}
-
-export function clipEm(text: string, capEm: number): string {
-	if (textEm(text) <= capEm) return text;
-	const room = capEm - textEm("…");
-	let out = "";
-	let w = 0;
-	for (const ch of text) {
-		const cw = textEm(ch);
-		if (w + cw > room) break;
-		out += ch;
-		w += cw;
-	}
-	return `${out.trimEnd()}…`;
-}
 
 function wrapTwo(text: string, capEm: number): [string, string] {
 	const words = text.split(" ");
@@ -362,9 +343,8 @@ function accDelta(d: number | undefined): Delta {
 }
 
 function scoreParts(score: number): { lead: string; main: string } {
-	const full = String(Math.max(0, Math.round(score))).padStart(7, "0");
-	const main = full.replace(/^0+/, "") || "0";
-	return { lead: full.slice(0, full.length - main.length), main };
+	const { lead, rest } = paddedScore(score);
+	return { lead, main: rest };
 }
 
 // Advance widths (em) in the numeric font (NOTO, tabular figures); anything else falls back to text-fit
@@ -397,7 +377,7 @@ function songIdOf(ill: string): string {
 }
 
 function rankCls(rank: string) {
-	return `tl-r-${RANKS.includes(rank) ? rank.toLowerCase() : "unknown"}`;
+	return `tl-r-${levelClass(rank)}`;
 }
 
 function constText(c: number | undefined) {
@@ -445,7 +425,7 @@ function entryOf(
 		rank,
 		rankCls: rankCls(rank),
 		constText: cText,
-		grade: GRADES.includes(grade) ? grade : "",
+		grade: GRADES.has(grade) ? grade : "",
 		ap: grade === "phi",
 		isNew,
 		inB30: b30.has(`${id}|${rank}`),
@@ -487,23 +467,11 @@ function weekday(day: string, copy: Copy): string {
 type RawGroup = { stamp: string; updates: number; tiles: unknown[] };
 
 export function regroupBoxLine(boxLine: unknown): RawGroup[] {
-	const groups: RawGroup[] = [];
-	for (const row of list(boxLine)) {
-		for (const rawBox of list(row)) {
-			const box = rec(rawBox);
-			const tiles = list(box.song);
-			let group = groups[groups.length - 1];
-			if (typeof box.date === "string" || !group) {
-				group = { stamp: str(box.date), updates: 0, tiles: [] };
-				groups.push(group);
-			}
-			group.tiles.push(...tiles);
-			const n = num(box.update_num);
-			if (n != null) group.updates = n;
-		}
-	}
-	for (const g of groups) g.updates = Math.max(g.updates, g.tiles.length);
-	return groups;
+	return regroupBoxes(boxLine).map((g) => ({
+		stamp: g.date,
+		updates: g.total,
+		tiles: g.tiles,
+	}));
 }
 
 export function groupDays(
@@ -546,22 +514,12 @@ export function chartOf(
 	range: unknown,
 	dates: unknown,
 ): TimelineChart | null {
-	const lines = list(segs)
-		.map((s) => list(s).slice(0, 4).map(num))
-		.filter((s): s is number[] => s.length === 4 && s.every((v) => v != null));
-	if (!lines.length) return null;
+	const rawPts = extractLinePoints(segs);
+	if (rawPts.length < 2) return null;
 	const r = list(range);
 	const lo = num(r[0]) ?? 0;
 	const hi = num(r[1]) ?? lo + 1;
-	const pts: [number, number][] = [];
-	const push = (x: number, y: number) => {
-		const prev = pts[pts.length - 1];
-		if (!prev || prev[0] !== x || prev[1] !== y) pts.push([x, y]);
-	};
-	for (const [x1, y1, x2, y2] of lines as [number, number, number, number][]) {
-		push(x1, y1);
-		push(x2, y2);
-	}
+	const pts: [number, number][] = rawPts.map((p) => [p.x, p.y]);
 	const value = (y: number) => lo + (y / 100) * (hi - lo);
 	const v0 = value(pts[0]![1]);
 	const v1 = value(pts[pts.length - 1]![1]);
@@ -637,13 +595,7 @@ export function chartOf(
 
 function latestB30(snaps: unknown): Set<string> {
 	const all = list(snaps);
-	const last = rec(all[all.length - 1]);
-	const out = new Set<string>();
-	for (const row of [...list(last.phi), ...list(last.b27)]) {
-		const r = rec(row);
-		if (r.id) out.add(`${str(r.id)}|${str(r.rank)}`);
-	}
-	return out;
+	return new Set(snapChartMap(all[all.length - 1]).keys());
 }
 
 export function splitRichLines(html: string): string[] {
@@ -681,15 +633,7 @@ export function splitRichLines(html: string): string[] {
 }
 
 export function richTextLines(html: string): string[] {
-	return html
-		.replace(/<br\s*\/?>/gi, "\n")
-		.replace(/<[^>]*>/g, "")
-		.replace(/&lt;/g, "<")
-		.replace(/&gt;/g, ">")
-		.replace(/&quot;/g, '"')
-		.replace(/&#39;/g, "'")
-		.replace(/&amp;/g, "&")
-		.split("\n");
+	return richPlain(html).split("\n");
 }
 
 function taskOf(raw: unknown, copy: Copy): TimelineTask | null {

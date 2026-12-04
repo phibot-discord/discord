@@ -4,10 +4,16 @@ import type { Kv } from "../../../src/sdk/index.ts";
 import { ensureSongInfo } from "../../../src/song-info.ts";
 import { kvKey } from "./const.ts";
 import { evictOldest } from "./lru.ts";
-import { isSessionAcceptedError, PhigrosCloudError } from "./phigros.ts";
+import { isPhigrosCloudError, isSessionAcceptedError } from "./phigros.ts";
 import type { PhiRuntime } from "./runtime.ts";
 import type { Save, SavePayload } from "./save.ts";
-import { isTapApiFailure, tapCnProxyUrl } from "./tapapi.ts";
+import {
+	isTapApiError,
+	isTapApiFailure,
+	isTapRateLimited,
+	tapCnProxyUrl,
+} from "./tapapi.ts";
+import { parseUnlocks } from "./unlocks.ts";
 
 const SAVE = (token: string) => kvKey("save", token);
 /**
@@ -17,32 +23,23 @@ const SAVE = (token: string) => kvKey("save", token);
 const TOKEN_USER = (token: string) => kvKey("tokenUser", token);
 const HISB30 = (userId: string) => kvKey("hisb30", userId);
 
-/**
- * Raw save JSON by token (never a parsed Save: getB19 mutates rows)
- * `rev` lets a refresh skip the KV read; plain reads are trusted for SAVE_MEMO_MS, opt-in only
- */
+// Raw JSON, never a parsed Save: getB19 mutates rows
 const blobMem = new Map<
 	string,
 	{ rev?: string; raw: string; at: number; kvAt: number }
 >();
 const BLOB_MEM_MAX = 64;
 const SAVE_MEMO_MS = 10_000;
-/** How long a refresh trusts `rev` without reading KV (another instance may have deleted the blob) */
+// A refresh trusts `rev` this long without reading KV: another instance may have deleted the blob
 const SAVE_REV_TRUST_MS = 10 * 60_000;
 
-/** userId → bound token, so a page view and the card request after it share one read */
+// userId → bound token, so a page view and the card request after it share one read
 const tokenMem = new Map<string, { token: string; at: number }>();
 const TOKEN_MEM_MAX = 1_000;
-/**
- * Bumped by `forgetBound`: a token read that was already on the wire when a
- * binding was dropped must not put the old token back in the memo
- */
+// Bumped by forgetBound so a token read already in flight can't put the old token back
 let tokenGen = 0;
 
-/**
- * Per token, bumped when an unbind deletes `phi:save:<token>`: a refresh or a
- * blob read already running then must not write the blob back or memo it
- */
+// Bumped when an unbind deletes the blob, so a refresh or read in flight won't write or memo it back
 const saveDrops = new Map<string, number>();
 const SAVE_DROPS_MAX = 1_000;
 
@@ -67,7 +64,6 @@ function rememberToken(userId: string, token: string) {
 	evictOldest(tokenMem, TOKEN_MEM_MAX);
 }
 
-/** Drop this process's memo of a user's binding (unbind, rebind) */
 export function forgetBound(userId: string, token?: string) {
 	tokenGen += 1;
 	tokenMem.delete(userId);
@@ -80,7 +76,7 @@ export function resetSaveBlobMemForTest() {
 	saveDrops.clear();
 }
 
-/** Which TapTap region answered last, so a refresh tries it first. Only a hint: bounded */
+// A hint only: the TapTap region that answered last is tried first on refresh
 const sessionRegion = new Map<string, boolean>();
 const SESSION_REGION_MAX = 500;
 
@@ -88,6 +84,12 @@ function rememberRegion(userId: string, global: boolean) {
 	sessionRegion.delete(userId);
 	sessionRegion.set(userId, global);
 	evictOldest(sessionRegion, SESSION_REGION_MAX);
+}
+
+// The region a blob was saved under, read off its head: updateSave writes `session` then `global`
+export function blobRegion(raw: string | undefined): boolean | undefined {
+	const m = /^\{"session":"[^"]*","global":(true|false)/.exec(raw ?? "");
+	return m ? m[1] === "true" : undefined;
 }
 
 export function asSessionToken(raw: unknown): string | undefined {
@@ -107,7 +109,7 @@ export function asSessionToken(raw: unknown): string | undefined {
 	}
 }
 
-/** Always reads KV (pages, bind, unbind, refresh), and seeds the memo for the card request */
+// Always reads KV; seeds the memo for the card request
 export async function getToken(
 	rt: PhiRuntime,
 	userId: string,
@@ -119,7 +121,7 @@ export async function getToken(
 	return token;
 }
 
-/** `getToken` with a 10 s memo, card route only; misses are not remembered */
+// getToken with a 10 s memo; misses are not remembered
 export async function getBoundToken(
 	rt: PhiRuntime,
 	userId: string,
@@ -138,10 +140,7 @@ async function setToken(rt: PhiRuntime, userId: string, token: string) {
 	await rt.store.setSessionToken(userId, token);
 }
 
-/**
- * Removes the binding and, in the background, the token-keyed save blob
- * Another account sharing the save needs a refresh; score history is kept
- */
+// Another account sharing the save needs a refresh; score history is kept
 export async function clearUser(rt: PhiRuntime, userId: string) {
 	sessionRegion.delete(userId);
 	const token = await getToken(rt, userId);
@@ -151,7 +150,6 @@ export async function clearUser(rt: PhiRuntime, userId: string) {
 	return Boolean(token);
 }
 
-/** Deletes the blob from KV in the background; `forgetBound` already dropped the memo */
 function dropSave(rt: PhiRuntime, token: string) {
 	const gen = saveDropGen(token) + 1;
 	saveDrops.delete(token);
@@ -172,20 +170,23 @@ export async function loadSave(rt: PhiRuntime, db: Kv, userId: string) {
 	return loadSaveByToken(rt, db, token);
 }
 
-/**
- * `memo`: a copy this process read or wrote in the last 10 s will do. Only the
- * card route opts in, and not when the client says its save just changed
- */
 export type MemoOpts = { memo?: boolean };
 
-/** Raw save JSON from KV, or from this process's 10 s memo when `opts.memo` */
 export async function readSaveRaw(
-	db: Pick<Kv, "get">,
+	db: Pick<Kv, "get"> & {
+		pointed?: (key: string) => Promise<boolean> | boolean;
+	},
 	token: string,
 	opts: MemoOpts = {},
 ): Promise<string | undefined> {
 	const hot = blobMem.get(token);
-	if (hot && opts.memo && Date.now() - hot.at < SAVE_MEMO_MS) return hot.raw;
+	if (
+		hot &&
+		opts.memo &&
+		Date.now() - hot.at < SAVE_MEMO_MS &&
+		!(await db.pointed?.(SAVE(token)))
+	)
+		return hot.raw;
 	const drop = saveDropGen(token);
 	const raw = await db.get(SAVE(token));
 	// An unbind deleted the blob during this read: hand it out once, never memo it
@@ -195,7 +196,6 @@ export async function readSaveRaw(
 	return raw;
 }
 
-/** For callers that already hold the token: saves the `phi:userToken` round trip */
 export async function loadSaveByToken(
 	rt: PhiRuntime,
 	db: Kv,
@@ -259,17 +259,17 @@ async function fetchSaveInfo(rt: PhiRuntime, token: string, global: boolean) {
 
 function attemptText(global: boolean, err: unknown): string {
 	const name = err instanceof Error ? err.name : typeof err;
-	const status = err instanceof PhigrosCloudError ? err.status : undefined;
-	const code = err instanceof PhigrosCloudError ? err.code : undefined;
+	const status =
+		isPhigrosCloudError(err) || isTapApiError(err) ? err.status : undefined;
+	const code = isPhigrosCloudError(err) ? err.code : undefined;
 	return `${global ? "gb" : "cn"} ${name} ${status ?? "-"} ${code ?? "-"}`;
 }
 
 export type UpdateSaveOpts = {
-	/** Token to bind; fails when the user already has one */
 	token?: string;
-	/** The user's current token, already read by the caller: skips that read */
 	bound?: string;
 	global?: boolean;
+	replace?: boolean;
 };
 
 export async function updateSave(
@@ -286,6 +286,24 @@ function quiet<T>(job: Promise<T>): Promise<T> {
 	return job;
 }
 
+async function withUnlocks(
+	user: { buildRecord(): Promise<unknown>; unlocks?: unknown },
+	cached: Record<string, unknown>,
+): Promise<{ obj: Record<string, unknown>; raw: string } | undefined> {
+	logger.info("save has no unlock data yet, downloading it once");
+	try {
+		await user.buildRecord();
+	} catch (err) {
+		logger.warn(
+			`unlock data not filled in: ${err instanceof Error ? err.message : err}`,
+		);
+		return undefined;
+	}
+	if (!parseUnlocks(user.unlocks)) return undefined;
+	const obj = { ...cached, unlocks: user.unlocks };
+	return { obj, raw: JSON.stringify(obj) };
+}
+
 async function updateSaveFor(
 	rt: PhiRuntime,
 	db: Kv,
@@ -293,44 +311,48 @@ async function updateSaveFor(
 	opts: UpdateSaveOpts = {},
 ) {
 	const existing = opts.bound ?? (await getToken(rt, userId));
-	if (opts.token && existing) throw new Error(ALREADY_BOUND);
+	if (opts.token && existing && !opts.replace) throw new Error(ALREADY_BOUND);
 	const token = opts.token || existing;
 	if (!token) throw new Error(NOT_BOUND);
-	if (!/[a-z0-9A-Z]{25}/.test(token))
+	if (!/^[a-z0-9A-Z]{25}$/.test(token))
 		throw new Error("SessionToken format is invalid (need 25 alphanumerics).");
-	// An unbind while this runs (KV round trips, TapTap, the download) deletes the
-	// blob and the memo; this refresh must not bring either back
+	// An unbind during this refresh deletes the blob and the memo; this refresh must not bring either back
 	const drop = saveDropGen(token);
 	const gen = tokenGen;
 	const unbound = () => drop !== saveDropGen(token);
 	const bannedJob = quiet(rt.store.isSessionTokenBanned(token));
-	// Read the stored blob during the TapTap call; a recent in-process copy is checked against TapTap's revision first
 	const mem = blobMem.get(token);
 	const hot =
 		mem?.rev && Date.now() - mem.kvAt < SAVE_REV_TRUST_MS ? mem : undefined;
 	const savedJob = hot ? undefined : quiet(readSaveRaw(db, token));
-	const preferred = opts.global ?? sessionRegion.get(userId) ?? false;
+	const known =
+		opts.global ?? sessionRegion.get(userId) ?? blobRegion(mem?.raw);
+	const preferred = known ?? false;
 	let user: InstanceType<PhiRuntime["PhigrosUser"]>;
 	try {
 		user = await fetchSaveInfo(rt, token, preferred);
 	} catch (err) {
+		// Only a guessed region tries the other host when the first one is down
 		if (
 			opts.global != null ||
 			isSessionAcceptedError(err) ||
-			isTapApiFailure(err)
+			(known != null && isTapApiFailure(err))
 		)
 			throw err;
 		user = await fetchSaveInfo(rt, token, !preferred).catch((other) => {
 			logger.warn(
-				`region fallback failed (${sessionRegion.has(userId) ? "remembered" : "guessed"}): ${attemptText(preferred, err)}; ${attemptText(!preferred, other)}`,
+				`region fallback failed (${known == null ? "guessed" : "remembered"}): ${attemptText(preferred, err)}; ${attemptText(!preferred, other)}`,
 			);
-			throw other;
+			if (isSessionAcceptedError(other)) throw other;
+			// The other host rejecting the token says nothing; the first one was down
+			if (isTapRateLimited(err)) throw err;
+			throw isTapApiFailure(err) && !isTapApiFailure(other) ? err : other;
 		});
 	}
 	rememberRegion(userId, user.global);
 	if (await bannedJob) throw new Error("This sessionToken is banned.");
 	const rev = saveRev(user.saveInfo);
-	/** `bound`: the binding was written or re-read here; otherwise only renew a memo getToken made */
+	// `bound`: the binding was written or re-read here; otherwise only renew a memo getToken made
 	const remember = (raw: string, bound: boolean, kvAt?: number) => {
 		if (!unbound()) rememberBlob(token, rev, raw, kvAt);
 		if (gen !== tokenGen) return;
@@ -342,37 +364,74 @@ async function updateSaveFor(
 	const cachedRaw = memHit
 		? hot?.raw
 		: await (savedJob ?? readSaveRaw(db, token));
-	const cached = cachedRaw ? JSON.parse(cachedRaw) : undefined;
-	const writeToken = () =>
-		Promise.all([
-			token === existing ? undefined : setToken(rt, userId, token),
+	let cached: Record<string, unknown> | undefined;
+	if (cachedRaw) {
+		try {
+			cached = JSON.parse(cachedRaw) as Record<string, unknown>;
+		} catch {
+			cached = undefined;
+		}
+	}
+	// Written last, so a failure before it leaves the earlier binding (and its save) as it was
+	const writeToken = async () => {
+		if (token === existing) return;
+		await Promise.all([
+			setToken(rt, userId, token),
 			db.set(TOKEN_USER(token), userId),
 		]);
-	if (cached?.gameRecord && rev && rev === saveRev(cached.saveInfo)) {
+		if (existing) {
+			forgetBound(userId, existing);
+			dropSave(rt, existing);
+		}
+	};
+	const stillBound = () =>
+		opts.token
+			? Promise.resolve(true)
+			: rt.store.getSessionToken(userId).then(
+					(raw) => asSessionToken(raw) === token,
+					() => true,
+				);
+	if (
+		cached?.gameRecord &&
+		rev &&
+		rev === saveRev(cached.saveInfo as Parameters<typeof saveRev>[0])
+	) {
 		logger.info(`save cache hit ${rev}${hop}${memHit ? " (mem)" : ""}`);
-		await writeToken();
-		if (cachedRaw)
-			remember(cachedRaw, Boolean(opts.token), memHit ? hot?.kvAt : undefined);
-		const save = new rt.Save(cached);
+		const filled =
+			cached && !parseUnlocks(cached.unlocks)
+				? await withUnlocks(user, cached)
+				: undefined;
+		const save = new rt.Save((filled ? filled.obj : cached) as never);
 		if (opts.token) await snapshotB30(db, userId, save);
+		const gone = filled ? unbound() || !(await stillBound()) : false;
+		const stored =
+			filled && !gone
+				? await db.set(SAVE(token), filled.raw).then(
+						() => true,
+						(err: unknown) => {
+							logger.warn(
+								`unlock data not stored: ${err instanceof Error ? err.message : err}`,
+							);
+							return false;
+						},
+					)
+				: false;
+		await writeToken();
+		if (gone) blobMem.delete(token);
+		else if (filled && stored) remember(filled.raw, true);
+		else if (cachedRaw)
+			remember(cachedRaw, Boolean(opts.token), memHit ? hot?.kvAt : undefined);
 		return save;
 	}
 	logger.info(`save cache miss ${rev || "-"}${hop}`);
-	// Only a changed save needs the B30 ring and the history: read them during the download
 	const snapsJob = quiet(db.get(HISB30(userId)));
 	const history = import("./history.ts");
 	const historyJob = quiet(
 		history.then((m) => m.readSaveHistoryRaw(db, token)),
 	);
 	await user.buildRecord();
-	// The binding may have gone during the download: re-read it before writing the blob back,
-	// or the token outlives the binding (a bind writes its own token)
-	const boundJob = opts.token
-		? Promise.resolve(true)
-		: rt.store.getSessionToken(userId).then(
-				(raw) => asSessionToken(raw) === token,
-				() => true,
-			);
+	// Re-read the binding before writing the blob back, or the token outlives an unbind during the download
+	const boundJob = stillBound();
 	const orphaned = async () => unbound() || !(await boundJob);
 	const payload = JSON.stringify({
 		session: user.session,
@@ -384,10 +443,10 @@ async function updateSaveFor(
 		gameuser: user.gameuser,
 		gamesettings: user.gamesettings,
 		Recordver: user.Recordver,
+		unlocks: user.unlocks,
 	});
 	const save = new rt.Save(user as unknown as SavePayload);
 	await Promise.all([
-		writeToken(),
 		orphaned().then((gone) => {
 			if (gone) logger.info("save not cached: unbound during the refresh");
 			else return db.set(SAVE(token), payload);
@@ -410,13 +469,13 @@ async function updateSaveFor(
 				);
 			}),
 	]);
+	await writeToken();
 	// Unbound elsewhere: that unbind deleted the blob, so forget the copy read above
 	if (await orphaned()) blobMem.delete(token);
 	else remember(payload, true);
 	return save;
 }
 
-/** `prev`: the `phi:hisb30` read already in flight, if the caller started one */
 export async function snapshotB30(
 	db: Kv,
 	userId: string,
@@ -424,9 +483,9 @@ export async function snapshotB30(
 	prev?: Promise<string | undefined>,
 ) {
 	const key = HISB30(userId);
-	let b19: Awaited<ReturnType<Save["getB19"]>>;
+	let b19: ReturnType<Save["getB19"]>;
 	try {
-		b19 = await save.getB19(undefined, 33, { avgType: "none" });
+		b19 = save.getB19(33);
 	} catch {
 		return;
 	}

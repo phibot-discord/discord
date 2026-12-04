@@ -10,6 +10,7 @@ import {
 } from "../plugins/phi/lib/disk-budget.ts";
 import { logger } from "./logger.ts";
 import { illDir } from "./paths.ts";
+import { poolAll } from "./pool.ts";
 import { fetchR2Object, r2Config } from "./r2.ts";
 
 const DEFAULT_CACHE_ROOT = "/tmp/phi-web-ill";
@@ -43,8 +44,9 @@ let rootClaimed = false;
 export function pruneIllCache(
 	maxBytes = ILL_CACHE_BYTES,
 	now = Date.now(),
+	force = false,
 ): number | undefined | null {
-	if (now - prunedAt < ILL_PRUNE_GAP_MS) return null;
+	if (!force && now - prunedAt < ILL_PRUNE_GAP_MS) return null;
 	prunedAt = now;
 	return pruneToBudget(CACHE_ROOT, maxBytes, JACKET_FILES, now);
 }
@@ -56,24 +58,6 @@ function pruneNote(left: number | undefined | null): string {
 }
 
 const ILL_FETCH_CONCURRENCY = 48;
-
-async function poolAll<T>(
-	items: T[],
-	limit: number,
-	fn: (item: T) => Promise<void>,
-) {
-	if (!items.length) return;
-	let next = 0;
-	await Promise.all(
-		Array.from({ length: Math.min(limit, items.length) }, async () => {
-			for (;;) {
-				const i = next++;
-				if (i >= items.length) return;
-				await fn(items[i]!);
-			}
-		}),
-	);
-}
 
 function pngName(id: string): string {
 	return id.replace(/\.0$/, ".png");
@@ -131,15 +115,22 @@ function decodeEntities(s: string): string {
 	);
 }
 
+function safeRelKey(key: string): string | undefined {
+	if (!key || key.includes("\0") || key.startsWith("/")) return undefined;
+	const parts = key.split("/");
+	if (parts.some((p) => !p || p === "." || p === "..")) return undefined;
+	return key;
+}
+
 export function assetKeyOf(rawPath: string): string | undefined {
 	const absPath = decodeEntities(rawPath);
 	const ill = underIllTree(absPath);
 	if (ill) {
 		const prefix = r2Config().prefix;
-		return prefix ? `${prefix}/${ill}` : ill;
+		return safeRelKey(prefix ? `${prefix}/${ill}` : ill);
 	}
 	const html = HTML_IMAGE_RE.exec(absPath.replace(/\\/g, "/"))?.[1];
-	if (html) return `${r2Config().htmlPrefix}/${html}`;
+	if (html) return safeRelKey(`${r2Config().htmlPrefix}/${html}`);
 	return undefined;
 }
 
@@ -189,7 +180,7 @@ async function writeAtomic(dest: string, buf: Buffer) {
 	await retryAfterPrune(
 		() => writeOnce(dest, buf),
 		(err) => {
-			const left = pruneIllCache(ILL_CACHE_BYTES / 2);
+			const left = pruneIllCache(ILL_CACHE_BYTES / 2, Date.now(), true);
 			logger.warn(
 				`jacket cache write failed (${err instanceof Error ? err.message : err}), ${pruneNote(left)}`,
 			);

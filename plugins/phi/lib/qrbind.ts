@@ -50,30 +50,15 @@ export async function bindViaQr(ctx: Context, rt: PhiRuntime, global: boolean) {
 		return;
 	}
 	qrInFlight.add(ctx.userId);
-	let bound = false;
 	try {
-		await bindViaQrOnce(
-			ctx,
-			rt,
-			global,
-			() => bound,
-			(v) => {
-				bound = v;
-			},
-		);
+		await bindViaQrOnce(ctx, rt, global);
 	} finally {
 		qrInFlight.delete(ctx.userId);
 		await ctx.db.del(lockKey).catch(() => undefined);
 	}
 }
 
-async function bindViaQrOnce(
-	ctx: Context,
-	rt: PhiRuntime,
-	global: boolean,
-	isBound: () => boolean,
-	setBound: (v: boolean) => void,
-) {
+async function bindViaQrOnce(ctx: Context, rt: PhiRuntime, global: boolean) {
 	const request = await rt.getQRcode.getRequest(global);
 	const url = request?.data?.qrcode_url;
 	if (!url) throw new Error("TapTap did not return a QR login URL.");
@@ -103,7 +88,7 @@ async function bindViaQrOnce(
 	let result: Awaited<
 		ReturnType<PhiRuntime["getQRcode"]["checkQRCodeResult"]>
 	> = null;
-	while (!isBound() && Date.now() - started < expires * 1000) {
+	while (Date.now() - started < expires * 1000) {
 		result = await rt.getQRcode.checkQRCodeResult(request, global);
 		if (qrSucceeded(result)) break;
 		const err = result?.data?.error;
@@ -116,8 +101,6 @@ async function bindViaQrOnce(
 		}
 		await sleep(intervalMs);
 	}
-
-	if (isBound()) return;
 
 	if (!qrSucceeded(result)) {
 		await ctx.reply({
@@ -144,7 +127,7 @@ async function bindViaQrOnce(
 		});
 		return;
 	}
-	if (!/[a-z0-9A-Z]{25}/.test(token)) {
+	if (!/^[a-z0-9A-Z]{25}$/.test(token)) {
 		await ctx.reply({
 			content:
 				"TapTap login succeeded but the sessionToken was missing or malformed.",
@@ -154,7 +137,6 @@ async function bindViaQrOnce(
 	}
 
 	const save = await bindAndLeaveManual(rt, ctx.db, ctx.userId, token, global);
-	setBound(true);
 	const rks = save.saveInfo.summary.rankingScore;
 	await ctx.reply({
 		content: `Bound via QR. Player **${save.saveInfo.PlayerId}** · RKS ${Number(rks).toFixed(4)}. Use \`/phi score b30\`.`,

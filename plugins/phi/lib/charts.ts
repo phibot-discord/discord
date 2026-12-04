@@ -1,11 +1,5 @@
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import sharp from "sharp";
 import type { TagRadar } from "./b30-analysis.ts";
-import { type CacheFiles, markFileUsed, pruneToBudget } from "./disk-budget.ts";
 
 export type LineSeg = [number, number, number, number];
 
@@ -132,40 +126,10 @@ export async function tagRadarPlotPng(radar: TagRadar) {
 		.toBuffer();
 }
 
-const RADAR_CACHE_BYTES = 16 * 1024 * 1024;
-const RADAR_FILES: CacheFiles = {
-	setting: "PHI_RADAR_CACHE",
-	folders: [""],
-	nested: false,
-	name: /^[0-9a-f]{20}\.png$/,
-};
-
-/** Keyed by the SVG source, so an already-plotted radar skips the rasterisation */
-async function radarPlotFileSrc(radar: TagRadar) {
-	const svg = tagRadarPlotSvg(radar, 2);
-	const dir =
-		process.env.PHI_RADAR_CACHE?.trim() || join(tmpdir(), "phi-tag-radar");
-	const file = join(
-		dir,
-		`${createHash("sha1").update(svg).digest("hex").slice(0, 20)}.png`,
-	);
-	if (!existsSync(file)) {
-		mkdirSync(dir, { recursive: true });
-		const png = await sharp(Buffer.from(svg))
-			.png({ compressionLevel: 1 })
-			.toBuffer();
-		const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-		writeFileSync(tmp, png);
-		renameSync(tmp, file);
-		pruneToBudget(dir, RADAR_CACHE_BYTES, RADAR_FILES);
-	}
-	markFileUsed(file);
-	return pathToFileURL(file).href;
-}
-
-/** Plot is a PNG file so Takumi uses the same image path as song ills */
+/** Plot is a compact inline SVG data URL rasterized natively by Takumi with zero disk I/O */
 export async function tagRadarHtml(radar: TagRadar) {
-	const src = await radarPlotFileSrc(radar);
+	const svg = tagRadarPlotSvg(radar, 2);
+	const src = `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
 	return (
 		`<div class="tag-radar" style="width:200px;height:184px;position:relative;flex:none;overflow:visible;margin-left:16px;">` +
 		`<img class="tag-radar-plot" width="200" height="184" src="${src}" style="width:200px;height:184px;max-width:200px;max-height:184px;display:block;flex:none;padding:0;margin:0;object-fit:fill;position:relative;z-index:2;top:auto;right:auto;bottom:auto;left:auto;transform:none;min-width:200px;min-height:184px;"/>` +

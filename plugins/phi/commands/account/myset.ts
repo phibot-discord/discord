@@ -107,10 +107,13 @@ export default defineCommand({
 				});
 				return;
 			}
-			case "theme":
-				patch.theme = pick(["default", "snow", "star", "dss2"], value) || value;
-				shown = patch.theme;
+			case "theme": {
+				const theme = pick(["default", "snow", "star"], value);
+				if (!theme) return invalid("`default` / `snow` / `star`");
+				patch.theme = theme;
+				shown = theme;
 				break;
+			}
 			case "avgkind": {
 				const kind = pick(SETTING_VALUES.avgkind, value);
 				if (!kind)

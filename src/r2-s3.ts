@@ -102,28 +102,36 @@ function xmlText(raw: string): string {
 	});
 }
 
-function xmlTag(xml: string, name: string): string | undefined {
-	const m = new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(xml);
+const RE_CONTENTS = /<Contents>([\s\S]*?)<\/Contents>/g;
+const RE_KEY = /<Key>([\s\S]*?)<\/Key>/;
+const RE_SIZE = /<Size>([\s\S]*?)<\/Size>/;
+const RE_ETAG = /<ETag>([\s\S]*?)<\/ETag>/;
+const RE_NEXT_TOKEN =
+	/<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/;
+const RE_TRUNCATED = /<IsTruncated>([\s\S]*?)<\/IsTruncated>/;
+
+function xmlMatch(xml: string, re: RegExp): string | undefined {
+	const m = re.exec(xml);
 	return m ? xmlText(m[1] ?? "") : undefined;
 }
 
 export function parseS3List(xml: string): S3ListPage {
 	const result: S3ListPage["result"] = [];
-	for (const m of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+	for (const m of xml.matchAll(RE_CONTENTS)) {
 		const row = m[1] ?? "";
-		const key = xmlTag(row, "Key");
+		const key = xmlMatch(row, RE_KEY);
 		if (key === undefined) continue;
 		result.push({
 			key,
-			size: Number(xmlTag(row, "Size") ?? 0),
-			etag: xmlTag(row, "ETag") ?? "",
+			size: Number(xmlMatch(row, RE_SIZE) ?? 0),
+			etag: xmlMatch(row, RE_ETAG) ?? "",
 		});
 	}
-	const cursor = xmlTag(xml, "NextContinuationToken");
+	const cursor = xmlMatch(xml, RE_NEXT_TOKEN);
 	return {
 		result,
 		result_info: {
-			is_truncated: xmlTag(xml, "IsTruncated") === "true",
+			is_truncated: xmlMatch(xml, RE_TRUNCATED) === "true",
 			...(cursor ? { cursor } : {}),
 		},
 	};

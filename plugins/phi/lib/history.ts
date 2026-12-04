@@ -7,7 +7,7 @@ import { fCompute } from "./fcompute.ts";
 import type { UserNotes } from "./notes.ts";
 import type { PhiRuntime } from "./runtime.ts";
 import type { Save } from "./save.ts";
-import { openHistory, SaveHistory } from "./save-history.ts";
+import { buildPolyline, openHistory, SaveHistory } from "./save-history.ts";
 import { b30Movement } from "./variants/update-summary.ts";
 
 const LEVELS = ["EZ", "HD", "IN", "AT"] as const;
@@ -61,7 +61,7 @@ function parseSaveHistory(raw: string | undefined) {
 	return new SaveHistory(null);
 }
 
-/** The stored history blob, for callers that want to start the read early */
+/** For callers that want to start the history read early */
 export function readSaveHistoryRaw(
 	db: Pick<Kv, "get">,
 	token: string,
@@ -75,7 +75,6 @@ export async function loadSaveHistory(_rt: PhiRuntime, db: Kv, token: string) {
 	return parseSaveHistory(await readSaveHistoryRaw(db, token));
 }
 
-/** `raw`: the history read already in flight (see `readSaveHistoryRaw`) */
 export async function applySaveToHistory(
 	rt: PhiRuntime,
 	db: Kv,
@@ -105,67 +104,37 @@ export async function loadHisb30Snaps(
 	}
 }
 
-function rangePct(value: number, span: number[]) {
-	const a = span[0] ?? 0;
-	const b = span[span.length - 1] ?? a;
-	if (a === b) return 50;
-	return Math.abs(((value - a) / (b - a)) * 100);
-}
-
 function rksLineFromRecords(
 	items: { date: Date | string | number; value: number }[],
 ) {
-	const data = items
-		.map((item) => ({ date: new Date(item.date), value: Number(item.value) }))
-		.filter(
-			(item) =>
-				Number.isFinite(item.value) && Number.isFinite(item.date.getTime()),
-		);
-	if (!data.length)
+	const points: { t: number; value: number }[] = [];
+	for (const item of items) {
+		const t =
+			item.date instanceof Date
+				? item.date.getTime()
+				: new Date(item.date).getTime();
+		const value = Number(item.value);
+		if (Number.isFinite(value) && Number.isFinite(t)) {
+			points.push({ t, value });
+		}
+	}
+	if (!points.length)
 		return {
 			rks_history: [] as LineSeg[],
 			rks_range: [0, 1],
 			rks_date: ["", ""] as [string, string],
 		};
-
-	const kept: { date: Date; value: number }[] = [];
-	const rks_range = [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
-	const rks_date: [number, number] = [data[0]!.date.getTime(), 0];
-	for (let i = 0; i < data.length; i++) {
-		const item = data[i]!;
-		if (i <= 1 || item.value !== kept[kept.length - 2]?.value) {
-			kept.push(item);
-			rks_range[0] = Math.min(rks_range[0]!, item.value);
-			rks_range[1] = Math.max(rks_range[1]!, item.value);
-		} else {
-			kept[kept.length - 1]!.date = item.date;
-		}
-		rks_date[1] = item.date.getTime();
-	}
-
-	const segs: LineSeg[] = [];
-	for (let i = 0; i < kept.length - 1; i++) {
-		const a = kept[i]!;
-		const b = kept[i + 1]!;
-		if (a.date.getTime() === b.date.getTime() && a.value === b.value) continue;
-		segs.push([
-			rangePct(a.date.getTime(), rks_date),
-			rangePct(a.value, rks_range),
-			rangePct(b.date.getTime(), rks_date),
-			rangePct(b.value, rks_range),
-		]);
-	}
-	if (!segs.length) segs.push([0, 50, 100, 50]);
+	const { segs, range: rks_range, dateSpan } = buildPolyline(points);
 	if (rks_range[0] === rks_range[1]) {
-		rks_range[0] = rks_range[0]! - 0.01;
-		rks_range[1] = rks_range[1]! + 0.01;
+		rks_range[0] = rks_range[0] - 0.01;
+		rks_range[1] = rks_range[1] + 0.01;
 	}
 	return {
 		rks_history: segs,
 		rks_range,
 		rks_date: [
-			fCompute.formatDate(rks_date[0]),
-			fCompute.formatDate(rks_date[1]),
+			fCompute.formatDate(dateSpan[0]),
+			fCompute.formatDate(dateSpan[1]),
 		] as [string, string],
 	};
 }
@@ -180,25 +149,10 @@ function formatHistoryDate(rt: PhiRuntime, value: unknown) {
 }
 
 export async function rksLineFor(
-	rt: PhiRuntime,
 	history: Awaited<ReturnType<typeof loadSaveHistory>>,
 	snaps: HisSnap[],
 ) {
 	if (history.rks?.length) return rksLineFromRecords(history.rks);
-	const fromHist = history.getRksLine();
-	if (fromHist.rks_history?.length) {
-		return {
-			rks_history: fromHist.rks_history as LineSeg[],
-			rks_range:
-				fromHist.rks_range?.[0] === fromHist.rks_range?.[1]
-					? [fromHist.rks_range[0]! - 0.01, fromHist.rks_range[1]! + 0.01]
-					: fromHist.rks_range,
-			rks_date: [
-				formatHistoryDate(rt, fromHist.rks_date[0]),
-				formatHistoryDate(rt, fromHist.rks_date[1]),
-			] as [string, string],
-		};
-	}
 	if (snaps.length) {
 		return rksLineFromRecords(
 			snaps.map((s) => ({ date: s.t, value: Number(s.rks) || 0 })),
@@ -220,6 +174,11 @@ function randomColor(rt: PhiRuntime) {
 	}
 }
 
+export function challengeOf(save: Save) {
+	const clg = save.saveInfo.summary.challengeModeRank;
+	return { ChallengeMode: Math.floor(clg / 100), ChallengeModeRank: clg % 100 };
+}
+
 export function accRksLines(save: Save) {
 	const acc_rksRecord = [...(save.getRecord?.() || [])];
 	const phi = acc_rksRecord
@@ -236,20 +195,28 @@ export function accRksLines(save: Save) {
 			acc_rksRecord[i]?.acc ?? 0,
 		);
 	}
-	const rec = [...acc_rksRecord];
+	// Single-pass filter (avoids O(N^2) in-place splice across ~1,200 records × 200 steps)
+	let rec = acc_rksRecord;
 	const startAcc = Number(acc_rks_AccRange[0]);
 	const from = Number.isFinite(startAcc)
 		? Math.max(0, Math.min(100, startAcc))
 		: 100;
 	for (let i = from; i <= 100; i += 0.5) {
+		if (!rec.length) break;
+		let dropped = false;
+		const nextRec: typeof rec = [];
 		let sum = 0;
-		if (!rec[0]) break;
-		for (let j = 0; j < rec.length && j < 27; j++) {
-			if ((rec[j]?.acc ?? 0) < i) acc_rks_AccRange.push(i);
-			while (j < rec.length && (rec[j]?.acc ?? 0) < i) rec.splice(j, 1);
-			if (rec[j]) sum += rec[j]?.rks ?? 0;
-			else break;
+		for (let j = 0; j < rec.length; j++) {
+			const r = rec[j]!;
+			if (r.acc < i) {
+				if (nextRec.length < 27) dropped = true;
+				continue;
+			}
+			if (nextRec.length < 27) sum += r.rks || 0;
+			nextRec.push(r);
 		}
+		if (dropped) acc_rks_AccRange.push(i);
+		rec = nextRec;
 		const tem = (sum + phi_rks) / 30;
 		acc_rks_data.push([i, tem]);
 		acc_rks_range[0] = Math.min(acc_rks_range[0]!, tem);
@@ -262,38 +229,28 @@ export function accRksLines(save: Save) {
 		const prev = acc_rks_data[i - 1]!;
 		const cur = acc_rks_data[i]!;
 		if (segs.length && prev[1] === cur[1]) {
-			segs[segs.length - 1]![2] = rangePct(cur[0], acc_rks_AccRange);
+			segs[segs.length - 1]![2] = fCompute.range(cur[0], acc_rks_AccRange);
 		} else {
 			segs.push([
-				rangePct(prev[0], acc_rks_AccRange),
-				rangePct(prev[1], acc_rks_range),
-				rangePct(cur[0], acc_rks_AccRange),
-				rangePct(cur[1], acc_rks_range),
+				fCompute.range(prev[0], acc_rks_AccRange),
+				fCompute.range(prev[1], acc_rks_range),
+				fCompute.range(cur[0], acc_rks_AccRange),
+				fCompute.range(cur[1], acc_rks_range),
 			]);
 		}
 	}
 	if (acc_rks_AccRange[0] === 100) acc_rks_AccRange[0] = 0;
-	const acc_length = 100 - (acc_rks_AccRange[0] || 0);
 	const min_acc = acc_rks_AccRange[0] || 0;
-	while (
-		acc_rks_AccRange.length > 2 &&
-		100 - acc_rks_AccRange[acc_rks_AccRange.length - 2]! < acc_length / 10
-	) {
-		acc_rks_AccRange.splice(acc_rks_AccRange.length - 2, 1);
-	}
-	const positions: [number, number][] = [[acc_rks_AccRange[0] || 0, 0]];
+	const acc_length = 100 - min_acc;
+	const minGap = acc_length / 10;
+	const positions: [number, number][] = [[min_acc, 0]];
+	let lastKept = min_acc;
 	for (let i = 1; i < acc_rks_AccRange.length; i++) {
-		while (
-			i < acc_rks_AccRange.length &&
-			acc_rks_AccRange[i]! - acc_rks_AccRange[i - 1]! < acc_length / 10
-		) {
-			acc_rks_AccRange.splice(i, 1);
-		}
-		if (i >= acc_rks_AccRange.length) break;
-		positions.push([
-			acc_rks_AccRange[i]!,
-			((acc_rks_AccRange[i]! - min_acc) / acc_length) * 100,
-		]);
+		const v = acc_rks_AccRange[i]!;
+		if (i < acc_rks_AccRange.length - 1 && 100 - v < minGap) continue;
+		if (v - lastKept < minGap) continue;
+		lastKept = v;
+		positions.push([v, ((v - min_acc) / acc_length) * 100]);
 	}
 	if (acc_rks_range[0] === 100 && acc_rks_range[1] === 0)
 		acc_rks_range = [0, 1];
@@ -378,46 +335,66 @@ function updateGroups(
 		level: string;
 		row: ScoreDetail;
 		prev?: ScoreDetail;
+		acc: number;
+		difficulty: number | undefined;
 		rks: number;
 	};
-	const byDate = new Map<
-		string,
-		{ date: string; time: number; color: string; pending: Pending[] }
+	// Whole seconds match the Asia/Shanghai date label buckets
+	const bySecond = new Map<
+		number,
+		{ at: Date; time: number; pending: Pending[] }
 	>();
 	for (const id of Object.keys(history.scoreHistory || {})) {
 		const tem = history.scoreHistory[id];
 		if (!tem) continue;
 		for (const level of LEVELS) {
 			if (!tem[level]?.length) continue;
-			const rows = [...tem[level]].sort(
-				(a, b) => new Date(a[2]).getTime() - new Date(b[2]).getTime() || 0,
-			);
+			const rawRows = tem[level]!;
+			let ordered = true;
+			let prevT = Number.NEGATIVE_INFINITY;
+			for (let i = 0; i < rawRows.length; i++) {
+				const d = rawRows[i]![2];
+				const t = d instanceof Date ? d.getTime() : new Date(d).getTime();
+				if (t < prevT) {
+					ordered = false;
+					break;
+				}
+				prevT = t;
+			}
+			const rows = ordered
+				? rawRows
+				: [...rawRows].sort((a, b) => {
+						const ta =
+							a[2] instanceof Date ? a[2].getTime() : new Date(a[2]).getTime();
+						const tb =
+							b[2] instanceof Date ? b[2].getTime() : new Date(b[2]).getTime();
+						return ta - tb || 0;
+					});
 			const difficulty = chartDifficulty(rt, id, level);
 			for (let i = 0; i < rows.length; i++) {
 				const row = rows[i]!;
 				const cur = openHistory(row);
-				const date = formatHistoryDate(rt, cur.date);
-				let group = byDate.get(date);
+				const time = cur.date.getTime();
+				if (!Number.isFinite(time)) continue;
+				const key = Math.floor(time / 1000);
+				let group = bySecond.get(key);
 				if (!group) {
-					group = {
-						date,
-						time: cur.date.getTime(),
-						color: randomColor(rt),
-						pending: [],
-					};
-					byDate.set(date, group);
+					group = { at: cur.date, time, pending: [] };
+					bySecond.set(key, group);
 				}
 				group.pending.push({
 					id,
 					level,
 					row,
 					prev: i ? rows[i - 1] : undefined,
-					rks: difficulty == null ? 0 : rt.fCompute.rks(cur.acc, difficulty),
+					acc: cur.acc,
+					difficulty,
+					rks: 0,
 				});
 			}
 		}
 	}
-	const sorted = [...byDate.values()].sort((a, b) => b.time - a.time);
+	const sorted = [...bySecond.values()].sort((a, b) => b.time - a.time);
 	const groups: UpdateGroup[] = [];
 	let show = 0;
 	for (let i = 0; i < sorted.length; i++) {
@@ -429,15 +406,17 @@ function updateGroups(
 		) {
 			break;
 		}
+		for (const p of g.pending)
+			p.rks = p.difficulty == null ? 0 : rt.fCompute.rks(p.acc, p.difficulty);
 		g.pending.sort((a, b) => b.rks - a.rks);
 		const song = g.pending
 			.slice(0, Math.min(HISTORY_DAY, HISTORY_TOT - show))
 			.map((p) => extendScore(rt, p.id, p.level, p.row, p.prev));
 		show += song.length;
 		groups.push({
-			date: g.date,
+			date: formatHistoryDate(rt, g.at),
 			time: g.time,
-			color: g.color,
+			color: randomColor(rt),
 			update_num,
 			song,
 		});
@@ -529,7 +508,7 @@ export async function buildUpdateCard(
 	const { groups, show } = updateGroups(rt, history);
 	const box_line = packUpdateRows(groups);
 
-	const line = await rksLineFor(rt, history, snaps);
+	const line = await rksLineFor(history, snaps);
 
 	const added: [string, string] = ["", ""];
 	if (snaps.length >= 2) {
@@ -559,8 +538,7 @@ export async function buildUpdateCard(
 		PlayerId: rt.fCompute.convertRichText(save.saveInfo.PlayerId),
 		Rks: Number(save.saveInfo.summary.rankingScore).toFixed(4),
 		Date: formatHistoryDate(rt, save.saveInfo.summary.updatedAt),
-		ChallengeMode: Math.floor(save.saveInfo.summary.challengeModeRank / 100),
-		ChallengeModeRank: save.saveInfo.summary.challengeModeRank % 100,
+		...challengeOf(save),
 		background: chosenIll(catalog, notes.cardBackground, "blur"),
 		box_line,
 		show,
@@ -579,9 +557,4 @@ export async function buildUpdateCard(
 				: 1,
 		],
 	};
-}
-
-export function challengeOf(save: Save) {
-	const clg = save.saveInfo.summary.challengeModeRank;
-	return { ChallengeMode: Math.floor(clg / 100), ChallengeModeRank: clg % 100 };
 }

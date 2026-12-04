@@ -49,12 +49,13 @@ export type TargetSet = {
 };
 
 export function rksGoal(rks: number): number {
-	const step = Math.floor(rks * 100) / 100 + 0.005;
-	return step > rks ? step : step + 0.01;
+	const hundredths = Math.floor(rks * 100 + 1e-9);
+	const step = (hundredths * 10 + 5) / 1000;
+	return step > rks + 1e-12 ? step : (hundredths * 10 + 15) / 1000;
 }
 
 export function shownGoal(goal: number): string {
-	return ((Math.floor(goal * 100) + 1) / 100).toFixed(2);
+	return ((Math.floor(goal * 100 + 1e-9) + 1) / 100).toFixed(2);
 }
 
 export function roundUp(value: number, digits: number): number {
@@ -91,7 +92,7 @@ export function targetsFor(
 		});
 	}
 	const sorted = [...rows.values()].sort(
-		(a, b) => b.rks - a.rks || (a.key < b.key ? -1 : 1),
+		(a, b) => b.rks - a.rks || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
 	);
 	const best = sorted.slice(0, BEST_SLOTS);
 	const phi = sorted.filter((r) => r.acc >= 100).slice(0, PHI_SLOTS);

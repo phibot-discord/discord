@@ -71,7 +71,7 @@ export default defineCommand({
 		});
 		if (!values) return;
 		const token = values.token?.replace(/\s/g, "") || "";
-		if (!/[a-z0-9A-Z]{25}/.test(token)) {
+		if (!/^[a-z0-9A-Z]{25}$/.test(token)) {
 			await ctx.reply({
 				content: "That does not look like a 25-character sessionToken.",
 				ephemeral: true,

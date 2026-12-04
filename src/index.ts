@@ -15,14 +15,19 @@ export async function main(config: AppConfig = loadConfig(root)) {
 		`host ready — ${host.commands.length} commands, ${host.templates.size} templates${shard != null && shard !== "" ? ` · shard ${shard}` : ""}`,
 	);
 
+	let client: Awaited<ReturnType<typeof startDiscord>> = null;
+	let stopping = false;
 	const stop = async () => {
+		if (stopping) return;
+		stopping = true;
+		client?.destroy();
 		await host.app.close();
 		process.exit(0);
 	};
 	process.on("SIGINT", () => void stop());
 	process.on("SIGTERM", () => void stop());
 
-	await startDiscord(host);
+	client = await startDiscord(host);
 	if (!config.discord.token) {
 		logger.info("no token; process stays up for CLI. Ctrl+C to exit.");
 	}

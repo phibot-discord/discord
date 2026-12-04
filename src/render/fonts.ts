@@ -1,8 +1,8 @@
 import { join } from "node:path";
-import { exists, readFileAsync } from "../vfs.ts";
 import { logger } from "../logger.ts";
 import { appRoot } from "../paths.ts";
 import type { FontEntry } from "../sdk/index.ts";
+import { exists, readFileAsync } from "../vfs.ts";
 
 /** Values must match the font-family names in common.css */
 export const PHI_FONT_FILES: Record<string, string> = {

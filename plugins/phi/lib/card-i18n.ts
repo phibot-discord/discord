@@ -70,50 +70,6 @@ const en = {
 	histY: "Per-chart RKS",
 	histSlotsUnit: " slots",
 	guest: "Guest",
-	settingsTitle: "phi settings",
-	settingsDesc: "These choices apply to your rendered cards.",
-	themeTitle: "Theme",
-	themeDesc: "Overall look of rendered pages.",
-	avgKindTitle: "B30 stats bar",
-	avgKindDesc: "What the B30 average bar shows.",
-	avgColorTitle: "B30 bar color",
-	avgColorDesc: "Main color of the B30 average bar.",
-	apiTitle: "API lookups",
-	apiDesc: "Turn off to skip online score lookups.",
-	analysisSettingTitle: "B30 analysis",
-	analysisSettingDesc: "Equivalent-RKS histogram at the end of the B30 card.",
-	tagSettingTitle: "Chart skills",
-	tagSettingDesc:
-		"Five-axis radar and strong/weak tags on the B30 card. Needs API lookups.",
-	langTitle: "Language",
-	langDesc: "Web UI and every rendered card. Shared with the Discord bot.",
-	theme: {
-		default: {
-			title: "[0] Default",
-			description: "Base theme. Random jacket as background.",
-		},
-		snow: { title: "[1] Winter", description: "Default plus falling snow." },
-		star: {
-			title: "[2] One heart spared from sorrow",
-			description: "Fireflies over a dreamless night.",
-		},
-		dss2: { title: "[3] Masters 2", description: "Season 2 Masters colors." },
-	},
-	avgColor: {
-		red: { title: "[0] Red", description: "High-contrast warm." },
-		gold: { title: "[1] Gold", description: "Bright gold." },
-		blue: { title: "[2] Blue", description: "Cool palette." },
-		green: { title: "[3] Green", description: "Neutral bright." },
-	},
-	onOff: {
-		true: { title: "[0] On", description: "Enable this." },
-		false: { title: "[1] Off", description: "Disable this." },
-	},
-	langOpt: {
-		en: { title: "[0] English", description: "English UI and card copy." },
-		zh: { title: "[1] 中文", description: "Chinese UI and card copy." },
-		ja: { title: "[2] 日本語", description: "Japanese UI and card copy." },
-	},
 };
 
 const zh: typeof en = {
@@ -148,49 +104,6 @@ const zh: typeof en = {
 	histY: "等效单曲 RKS",
 	histSlotsUnit: " 个有效槽位",
 	guest: "游客玩家",
-	settingsTitle: "phi 用户设置",
-	settingsDesc: "以下选项为你的个人偏好展示，选择结果将用于对应图片渲染。",
-	themeTitle: "主题风格",
-	themeDesc: "控制图片页面的整体视觉风格。",
-	avgKindTitle: "B30统计数据展示",
-	avgKindDesc: "控制 B30 均值条展示的数据。",
-	avgColorTitle: "B30均值条配色",
-	avgColorDesc: "控制 B30 均值条的主色。",
-	apiTitle: "API功能开关",
-	apiDesc: "关闭后不再使用在线查分相关功能。",
-	analysisSettingTitle: "B30统计分析",
-	analysisSettingDesc: "控制 B30 图片末尾的等效 RKS 直方图。",
-	tagSettingTitle: "谱面实力分析",
-	tagSettingDesc: "B30 图上的五维雷达和擅长/薄弱词条。",
-	langTitle: "语言",
-	langDesc: "网页和所有成绩图。和 Discord 机器人共用。",
-	theme: {
-		default: {
-			title: "[0]默认",
-			description: "基础主题，使用随机曲绘作为背景。",
-		},
-		snow: { title: "[1]寒冬", description: "在默认的基础上加入飘落雪花元素。" },
-		star: {
-			title: "[2]使一颗心免于哀伤",
-			description: "飞萤之火自无梦的长夜亮起。",
-		},
-		dss2: { title: "[3]大师赛2", description: "大师赛第二赛季主题配色" },
-	},
-	avgColor: {
-		red: { title: "[0]红", description: "高对比暖色。" },
-		gold: { title: "[1]金", description: "偏亮金色。" },
-		blue: { title: "[2]蓝", description: "冷色调方案。" },
-		green: { title: "[3]绿", description: "中性偏亮配色。" },
-	},
-	onOff: {
-		true: { title: "[0]启用", description: "开启该功能。" },
-		false: { title: "[1]禁用", description: "关闭该功能。" },
-	},
-	langOpt: {
-		en: { title: "[0] English", description: "英文界面和成绩图。" },
-		zh: { title: "[1] 中文", description: "中文界面和成绩图。" },
-		ja: { title: "[2] 日本語", description: "日文界面和成绩图。" },
-	},
 };
 
 const ja: typeof en = {
@@ -226,53 +139,6 @@ const ja: typeof en = {
 	histY: "譜面ごとの RKS",
 	histSlotsUnit: " 枠",
 	guest: "ゲスト",
-	settingsTitle: "phi 設定",
-	settingsDesc: "ここでの選択は、生成されるカードに反映されます。",
-	themeTitle: "テーマ",
-	themeDesc: "カードページ全体の見た目。",
-	avgKindTitle: "B30 統計バー",
-	avgKindDesc: "B30 平均バーに表示する内容。",
-	avgColorTitle: "B30 バーの色",
-	avgColorDesc: "B30 平均バーのメインカラー。",
-	apiTitle: "API 照会",
-	apiDesc: "オフにするとオンラインのスコア照会を行いません。",
-	analysisSettingTitle: "B30 分析",
-	analysisSettingDesc: "B30 カード末尾の等価 RKS ヒストグラム。",
-	tagSettingTitle: "譜面スキル",
-	tagSettingDesc:
-		"B30 カードの 5 軸レーダーと得意・苦手タグ。API 照会が必要です。",
-	langTitle: "言語",
-	langDesc: "Web UI とすべてのカード。Discord ボットと共通です。",
-	theme: {
-		default: {
-			title: "[0] デフォルト",
-			description: "基本テーマ。背景はランダムなジャケット。",
-		},
-		snow: { title: "[1] 冬", description: "デフォルトに降る雪を加えたもの。" },
-		star: {
-			title: "[2] One heart spared from sorrow",
-			description: "夢のない夜に灯る蛍の火。",
-		},
-		dss2: {
-			title: "[3] マスターズ 2",
-			description: "マスターズ第 2 シーズンの配色。",
-		},
-	},
-	avgColor: {
-		red: { title: "[0] 赤", description: "高コントラストの暖色。" },
-		gold: { title: "[1] 金", description: "明るい金色。" },
-		blue: { title: "[2] 青", description: "寒色系の配色。" },
-		green: { title: "[3] 緑", description: "ニュートラルで明るい配色。" },
-	},
-	onOff: {
-		true: { title: "[0] オン", description: "有効にします。" },
-		false: { title: "[1] オフ", description: "無効にします。" },
-	},
-	langOpt: {
-		en: { title: "[0] English", description: "英語の UI とカード。" },
-		zh: { title: "[1] 中文", description: "中国語の UI とカード。" },
-		ja: { title: "[2] 日本語", description: "日本語の UI とカード。" },
-	},
 };
 
 type CardCopy = typeof en;
@@ -577,7 +443,7 @@ export function tagPoolNote(
 
 function isNoPushSuggest(s: string | undefined): boolean {
 	if (!s) return true;
-	return s === "无法推分" || /^can't push$/i.test(s);
+	return s === "无法推分" || s === "アップ不可" || /^can't push$/i.test(s);
 }
 
 export function localizeSuggestFields(

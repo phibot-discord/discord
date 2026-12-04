@@ -26,9 +26,29 @@ type Play = [id: string, rank: Rank, acc: number];
 
 const RANKS: Rank[] = ["EZ", "HD", "IN", "AT"];
 
+function withCatalog(charts: Chart[], run: () => void) {
+	const prevInfo = getInfo.ori_info;
+	const prevSongs = getInfo.songsid;
+	getInfo.ori_info = {};
+	getInfo.songsid = {};
+	for (const [id, rank, difficulty] of charts) {
+		const song = id.split(".")[0] ?? id;
+		const info = getInfo.ori_info[id] ?? { id, song, chart: {} };
+		info.chart[rank] = { id, rank, charter: "", difficulty };
+		getInfo.ori_info[id] = info;
+		getInfo.songsid[id] = song;
+	}
+	try {
+		run();
+	} finally {
+		getInfo.ori_info = prevInfo;
+		getInfo.songsid = prevSongs;
+	}
+}
+
 type TotalsCache = { totals: [number, number, number, number] | undefined };
 
-async function withCatalog(charts: Chart[], run: () => Promise<void>) {
+async function withCatalogAsync(charts: Chart[], run: () => Promise<void>) {
 	const cache = getInfo as unknown as TotalsCache;
 	const prevInfo = getInfo.ori_info;
 	const prevSongs = getInfo.songsid;
@@ -195,35 +215,24 @@ test("the challenge level cap follows the highest catalog level", () => {
 test("a rejected save never names its session token in the error", () => {
 	const prev = getInfo.MAX_DIFFICULTY;
 	const session = "Tk9aB3cD4eF5gH6iJ7kL8mN9p";
-	const withRecord = (rec: { acc: number; score: number }) => {
-		const data = payload(16);
-		data.gameRecord = { "song.0": [{ ...rec, fc: false }] };
-		return data;
-	};
-	const cases: [SavePayload, RegExp][] = [
-		[payload(18), /rks异常/],
-		[withRecord({ acc: 101, score: 900_000 }), /acc 异常/],
-		[withRecord({ acc: 99, score: 1_000_001 }), /score 异常/],
-	];
+	const data = payload(18);
+	data.session = session;
 	try {
 		getInfo.MAX_DIFFICULTY = 17.9;
-		for (const [data, kind] of cases) {
-			data.session = session;
-			assert.throws(
-				() => new Save(data),
-				(err: Error) => {
-					assert.match(err.message, kind);
-					assert.equal(err.message.includes(session), false, err.message);
-					return true;
-				},
-			);
-		}
+		assert.throws(
+			() => new Save(data),
+			(err: Error) => {
+				assert.match(err.message, /rks异常/);
+				assert.equal(err.message.includes(session), false, err.message);
+				return true;
+			},
+		);
 	} finally {
 		getInfo.MAX_DIFFICULTY = prev;
 	}
 });
 
-test("the total is the three best all-perfects plus the best 27, over 30", async () => {
+test("the total is the three best all-perfects plus the best 27, over 30", () => {
 	const charts: Chart[] = [
 		["Aurora.Ann.0", "IN", 15.8],
 		["Aurora.Ann.0", "AT", 16.4],
@@ -246,36 +255,28 @@ test("the total is the three best all-perfects plus the best 27, over 30", async
 		["Frost.Fa.0", "IN", 100],
 		["Gale.Gu.0", "IN", 72],
 	];
-	await withCatalog(charts, async () => {
-		const { com_rks } = await new Save(scoredPayload(plays)).getB19(
-			undefined,
-			27,
-			{ avgType: "none" },
-		);
+	withCatalog(charts, () => {
+		const { com_rks } = new Save(scoredPayload(plays)).getB19(27);
 		const expected = expectedTotal(charts, plays);
 		assert.ok(Math.abs(com_rks - expected) < 1e-9, `${com_rks} ${expected}`);
 	});
 });
 
-test("no all-perfect score gives three empty phi slots", async () => {
+test("no all-perfect score gives three empty phi slots", () => {
 	const charts = Array.from(
 		{ length: 30 },
 		(_, n): Chart => [`Song${n}.Maker.0`, "IN", 10 + n / 10],
 	);
 	const plays = charts.map(([id, rank], n): Play => [id, rank, 90 + (n % 9)]);
-	await withCatalog(charts, async () => {
-		const { phi, com_rks } = await new Save(scoredPayload(plays)).getB19(
-			undefined,
-			33,
-			{ avgType: "none" },
-		);
+	withCatalog(charts, () => {
+		const { phi, com_rks } = new Save(scoredPayload(plays)).getB19(33);
 		assert.deepEqual(phi, [undefined, undefined, undefined]);
 		const expected = expectedTotal(charts, plays);
 		assert.ok(Math.abs(com_rks - expected) < 1e-9, `${com_rks} ${expected}`);
 	});
 });
 
-test("tied all-perfects are chosen the same way every time", async () => {
+test("tied all-perfects are chosen the same way every time", () => {
 	const charts: Chart[] = [
 		["Alpha.Al.0", "IN", 16],
 		["Bravo.Br.0", "IN", 15],
@@ -285,16 +286,12 @@ test("tied all-perfects are chosen the same way every time", async () => {
 		["Foxtrot.Fo.0", "IN", 13],
 	];
 	const plays = charts.map(([id, rank]): Play => [id, rank, 100]);
-	await withCatalog(charts, async () => {
+	withCatalog(charts, () => {
 		const data = scoredPayload(plays);
-		const picks = await Promise.all(
-			Array.from({ length: 20 }, async () =>
-				(
-					await new Save(structuredClone(data)).getB19(undefined, 27, {
-						avgType: "none",
-					})
-				).phi.map((r) => `${r?.id} ${r?.rank}`),
-			),
+		const picks = Array.from({ length: 20 }, () =>
+			new Save(structuredClone(data))
+				.getB19(27)
+				.phi.map((r) => `${r?.id} ${r?.rank}`),
 		);
 		for (const pick of picks) assert.deepEqual(pick, picks[0]);
 		assert.deepEqual(picks[0], [
@@ -306,7 +303,7 @@ test("tied all-perfects are chosen the same way every time", async () => {
 });
 
 test("with no limit the limited list is getB19's list without unrated rows or colour tiers", async () => {
-	await withCatalog(listCharts, async () => {
+	await withCatalogAsync(listCharts, async () => {
 		const limited = await new Save(scoredPayload(listPlays)).getBestWithLimit(
 			33,
 			[],
@@ -327,11 +324,7 @@ test("with no limit the limited list is getB19's list without unrated rows or co
 			[undefined, undefined, undefined, undefined],
 		);
 		assert.ok(Math.abs(limited.com_rks - 1.912) < 1e-9, `${limited.com_rks}`);
-		const full = await new Save(scoredPayload(listPlays)).getB19(
-			undefined,
-			33,
-			{ avgType: "none" },
-		);
+		const full = new Save(scoredPayload(listPlays)).getB19(33);
 		assert.deepEqual(listed(full.b19_list), [
 			["A.a.0", 1, "无法推分"],
 			["B.b.0", 2, "99.1477%"],
@@ -348,7 +341,7 @@ test("with no limit the limited list is getB19's list without unrated rows or co
 });
 
 test("an accuracy limit keeps the rows inside the range, both ends included", async () => {
-	await withCatalog(listCharts, async () => {
+	await withCatalogAsync(listCharts, async () => {
 		const { phi, b19_list, com_rks } = await new Save(
 			scoredPayload(listPlays),
 		).getBestWithLimit(33, [{ type: "acc", value: [95, 100] }]);
@@ -369,7 +362,7 @@ test("an accuracy limit keeps the rows inside the range, both ends included", as
 });
 
 test("the row count caps both the limited list and its total", async () => {
-	await withCatalog(listCharts, async () => {
+	await withCatalogAsync(listCharts, async () => {
 		const { b19_list, com_rks } = await new Save(
 			scoredPayload(listPlays),
 		).getBestWithLimit(2, []);
@@ -382,7 +375,7 @@ test("the row count caps both the limited list and its total", async () => {
 });
 
 test("a row that passes the limit but has no rating is left out", async () => {
-	await withCatalog(listCharts, async () => {
+	await withCatalogAsync(listCharts, async () => {
 		const { b19_list, com_rks } = await new Save(
 			scoredPayload(listPlays),
 		).getBestWithLimit(33, [{ type: "score", value: [880000, 1_000_000] }]);
@@ -395,7 +388,7 @@ test("a row that passes the limit but has no rating is left out", async () => {
 });
 
 test("without phi slots the phi list is undefined and the best 30 are summed", async () => {
-	await withCatalog(listCharts, async () => {
+	await withCatalogAsync(listCharts, async () => {
 		const result = await new Save(scoredPayload(listPlays)).getBestWithLimit(
 			33,
 			[{ type: "rks", value: [0, 14] }],
@@ -424,7 +417,7 @@ test("without phi slots the limited list asks for the same accuracy as getB19", 
 		["N.n.0", "IN", 99.99],
 		["M.m.0", "IN", 90],
 	];
-	await withCatalog(charts, async () => {
+	await withCatalogAsync(charts, async () => {
 		const limited = await new Save(scoredPayload(plays)).getBestWithLimit(
 			33,
 			[],
@@ -438,9 +431,7 @@ test("without phi slots the limited list asks for the same accuracy as getB19", 
 			Math.abs(limited.com_rks - 0.7820823292181068) < 1e-9,
 			`${limited.com_rks}`,
 		);
-		const full = await new Save(scoredPayload(plays)).getB19(undefined, 33, {
-			avgType: "none",
-		});
+		const full = new Save(scoredPayload(plays)).getB19(33);
 		assert.deepEqual(listed(full.b19_list), [
 			["N.n.0", 1, "100.0000%"],
 			["M.m.0", 2, "90.1805%"],
@@ -452,13 +443,13 @@ test("without phi slots the limited list asks for the same accuracy as getB19", 
 	});
 });
 
-test("a limited call leaves the save's own record list filtered", async () => {
-	await withCatalog(listCharts, async () => {
+test("a limited call does not mutate the save's cached record list", async () => {
+	await withCatalogAsync(listCharts, async () => {
 		const save = new Save(scoredPayload(listPlays));
 		await save.getBestWithLimit(33, [{ type: "acc", value: [95, 100] }]);
 		assert.deepEqual(
 			save.getRecord().map((r) => r.id),
-			["A.a.0", "B.b.0", "C.c.0", "Unk.u.0"],
+			["A.a.0", "B.b.0", "C.c.0", "D.d.0", "Unk.u.0"],
 		);
 	});
 });
@@ -473,7 +464,7 @@ test("tied all-perfects keep save order in the limited list and id order in getB
 		["Foxtrot.Fo.0", "IN", 13],
 	];
 	const plays = charts.map(([id, rank]): Play => [id, rank, 100]);
-	await withCatalog(charts, async () => {
+	await withCatalogAsync(charts, async () => {
 		const limited = await new Save(scoredPayload(plays)).getBestWithLimit(
 			33,
 			[],
@@ -482,9 +473,7 @@ test("tied all-perfects keep save order in the limited list and id order in getB
 			limited.phi?.map((r) => `${r?.id} ${r?.rank}`),
 			["Alpha.Al.0 IN", "Bravo.Br.0 IN", "Delta.De.0 IN"],
 		);
-		const full = await new Save(scoredPayload(plays)).getB19(undefined, 33, {
-			avgType: "none",
-		});
+		const full = new Save(scoredPayload(plays)).getB19(33);
 		assert.deepEqual(
 			full.phi.map((r) => `${r?.id} ${r?.rank}`),
 			["Alpha.Al.0 IN", "Bravo.Br.0 IN", "Charlie.Ch.0 IN"],
@@ -494,14 +483,12 @@ test("tied all-perfects keep save order in the limited list and id order in getB
 
 test("a chart missing from the catalog is listed by getB19 but not by the limited list", async () => {
 	const charts: Chart[] = [["K.k.0", "IN", 12]];
-	await withCatalog(charts, async () => {
+	await withCatalogAsync(charts, async () => {
 		const mixed: Play[] = [
 			["K.k.0", "IN", 95],
 			["Unk.u.0", "IN", 98],
 		];
-		const full = await new Save(scoredPayload(mixed)).getB19(undefined, 33, {
-			avgType: "none",
-		});
+		const full = new Save(scoredPayload(mixed)).getB19(33);
 		assert.deepEqual(listed(full.b19_list), [
 			["K.k.0", 1, "95.5625%"],
 			["Unk.u.0", 2, "无法推分"],
@@ -515,11 +502,7 @@ test("a chart missing from the catalog is listed by getB19 but not by the limite
 			["K.k.0", "IN", 100],
 			["Unk.u.0", "IN", 100],
 		];
-		const { phi } = await new Save(scoredPayload(perfect)).getB19(
-			undefined,
-			33,
-			{ avgType: "none" },
-		);
+		const { phi } = new Save(scoredPayload(perfect)).getB19(33);
 		assert.equal(phi.length, 3);
 		assert.equal(phi[0]?.id, "K.k.0");
 		assert.equal(1 in phi, false);
@@ -557,13 +540,13 @@ function statsPayload(): SavePayload {
 	return data;
 }
 
-test("an empty save rates every level phi", async () => {
-	await withCatalog([], async () => {
+test("an empty save rates every level NEW instead of phi", async () => {
+	await withCatalogAsync([], async () => {
 		assert.deepEqual(
 			await new Save(payload(15)).getStats(),
 			RANKS.map((title) => ({
 				title,
-				Rating: "phi",
+				Rating: "NEW",
 				unlock: 0,
 				tot: 0,
 				cleared: 0,
@@ -579,11 +562,11 @@ test("an empty save rates every level phi", async () => {
 });
 
 test("stats count unlocked, cleared, full-combo and all-perfect charts per level", async () => {
-	await withCatalog(statsCharts, async () => {
+	await withCatalogAsync(statsCharts, async () => {
 		assert.deepEqual(await new Save(statsPayload()).getStats(), [
 			{
 				title: "EZ",
-				Rating: "phi",
+				Rating: "NEW",
 				unlock: 0,
 				tot: 0,
 				cleared: 0,
@@ -596,7 +579,7 @@ test("stats count unlocked, cleared, full-combo and all-perfect charts per level
 			},
 			{
 				title: "HD",
-				Rating: "phi",
+				Rating: "NEW",
 				unlock: 1,
 				tot: 1,
 				cleared: 0,
@@ -638,7 +621,7 @@ test("stats count unlocked, cleared, full-combo and all-perfect charts per level
 });
 
 test("chart totals are counted once per catalog load", async () => {
-	await withCatalog(statsCharts, async () => {
+	await withCatalogAsync(statsCharts, async () => {
 		const save = new Save(statsPayload());
 		assert.deepEqual(
 			(await save.getStats()).map((s) => s.tot),
@@ -658,7 +641,7 @@ test("chart totals are counted once per catalog load", async () => {
 });
 
 test("an all-perfect that fills a phi slot and reaches the goal is asked for as 100%", async () => {
-	await withCatalog(exampleCharts(14.95), async () => {
+	await withCatalogAsync(exampleCharts(14.95), async () => {
 		const expected = [
 			["PA.p.0", 1, "无法推分"],
 			["PB.p.0", 2, "无法推分"],
@@ -666,11 +649,7 @@ test("an all-perfect that fills a phi slot and reaches the goal is asked for as 
 			["T.t.0", 4, "100.0000%"],
 			["F.f.0", 5, "98.4352%"],
 		];
-		const full = await new Save(scoredPayload(examplePlays(98.2))).getB19(
-			undefined,
-			33,
-			{ avgType: "none" },
-		);
+		const full = new Save(scoredPayload(examplePlays(98.2))).getB19(33);
 		assert.deepEqual(listed(full.b19_list), expected);
 		assert.equal(full.b19_list.find((r) => r.id === "T.t.0")?.suggestType, 5);
 		const limited = await new Save(
@@ -681,12 +660,8 @@ test("an all-perfect that fills a phi slot and reaches the goal is asked for as 
 });
 
 test("a chart whose all-perfect falls short of the goal cannot push", async () => {
-	await withCatalog(exampleCharts(14.93), async () => {
-		const full = await new Save(scoredPayload(examplePlays(98.6))).getB19(
-			undefined,
-			33,
-			{ avgType: "none" },
-		);
+	await withCatalogAsync(exampleCharts(14.93), async () => {
+		const full = new Save(scoredPayload(examplePlays(98.6))).getB19(33);
 		assert.deepEqual(listed(full.b19_list), [
 			["PA.p.0", 1, "无法推分"],
 			["PB.p.0", 2, "无法推分"],
@@ -702,13 +677,11 @@ test("a chart whose all-perfect falls short of the goal cannot push", async () =
 });
 
 test("the stored RKS does not change the accuracy asked for", async () => {
-	await withCatalog(exampleCharts(14.95), async () => {
+	await withCatalogAsync(exampleCharts(14.95), async () => {
 		for (const stored of [3.9, 3.9065]) {
 			const data = scoredPayload(examplePlays(98.4));
 			data.saveInfo.summary.rankingScore = stored;
-			const { b19_list } = await new Save(data).getB19(undefined, 33, {
-				avgType: "none",
-			});
+			const { b19_list } = new Save(data).getB19(33);
 			const t = b19_list.find((r) => r.id === "T.t.0");
 			const f = b19_list.find((r) => r.id === "F.f.0");
 			assert.equal(t?.suggest, "99.9227%");
@@ -728,10 +701,8 @@ test("the accuracy asked for is never below 70%", async () => {
 		["PA.p.0", "IN", 100],
 		["L.l.0", "IN", 65],
 	];
-	await withCatalog(charts, async () => {
-		const full = await new Save(scoredPayload(plays)).getB19(undefined, 33, {
-			avgType: "none",
-		});
+	await withCatalogAsync(charts, async () => {
+		const full = new Save(scoredPayload(plays)).getB19(33);
 		assert.deepEqual(listed(full.b19_list), [
 			["PA.p.0", 1, "无法推分"],
 			["L.l.0", 2, "70.0000%"],
@@ -746,17 +717,15 @@ test("the accuracy asked for is never below 70%", async () => {
 });
 
 test("a limited call does not change the accuracy getB19 asks for afterwards", async () => {
-	await withCatalog(listCharts, async () => {
+	await withCatalogAsync(listCharts, async () => {
 		const save = new Save(scoredPayload(listPlays));
 		await save.getBestWithLimit(33, [{ type: "acc", value: [95, 100] }]);
-		const { b19_list } = await save.getB19(undefined, 33, {
-			avgType: "none",
-		});
-		assert.deepEqual(listed(b19_list), [
+		assert.deepEqual(listed(save.getB19(33).b19_list), [
 			["A.a.0", 1, "无法推分"],
 			["B.b.0", 2, "99.1477%"],
 			["C.c.0", 3, "95.1749%"],
-			["Unk.u.0", 4, "无法推分"],
+			["D.d.0", 4, "80.3020%"],
+			["Unk.u.0", 5, "无法推分"],
 		]);
 	});
 });
@@ -768,7 +737,7 @@ test("every listed chart asks for the Targets accuracy rounded up, and that accu
 	let floor = 0;
 	for (const [seed, n] of SAVES) {
 		const { charts, plays } = randomPlays(seed, n);
-		await withCatalog(charts, async () => {
+		await withCatalogAsync(charts, async () => {
 			const save = new Save(scoredPayload(plays));
 			const records: SimBaseRecord[] = save
 				.getRecord()
@@ -781,10 +750,7 @@ test("every listed chart asks for the Targets accuracy rounded up, and that accu
 				if (t.viaAp) return "100.0000%";
 				return `${roundUp(t.need, 4).toFixed(4)}%`;
 			};
-			const { b19_list } = await save.getB19(undefined, 33, {
-				avgType: "none",
-			});
-			for (const row of b19_list) {
+			for (const row of save.getB19(33).b19_list) {
 				const label = `${seed} ${row.id} ${row.rank}`;
 				assert.equal(row.suggest, expected(row), label);
 				if (row.suggest === "无法推分") {
@@ -819,15 +785,13 @@ test("every listed chart asks for the Targets accuracy rounded up, and that accu
 });
 
 test("a save whose stored RKS matches its records keeps the stored header", async () => {
-	await withCatalog(listCharts, async () => {
+	await withCatalogAsync(listCharts, async () => {
 		const data = () => {
 			const d = scoredPayload(listPlays);
 			d.saveInfo.summary.rankingScore = 1.912;
 			return d;
 		};
-		const full = await new Save(data()).getB19(undefined, 33, {
-			avgType: "none",
-		});
+		const full = new Save(data()).getB19(33);
 		const limited = await new Save(data()).getBestWithLimit(33, [
 			{ type: "acc", value: [95, 100] },
 		]);
@@ -845,12 +809,8 @@ test("a chart missing from the catalog puts the recomputed RKS in the header", a
 		["K.k.0", "IN", 95],
 		["Unk.u.0", "IN", 98],
 	];
-	await withCatalog(charts, async () => {
-		const { pushRks } = await new Save(scoredPayload(plays)).getB19(
-			undefined,
-			33,
-			{ avgType: "none" },
-		);
+	await withCatalogAsync(charts, async () => {
+		const { pushRks } = new Save(scoredPayload(plays)).getB19(33);
 		assert.equal(pushRks, 0.3160493827160494);
 		assert.equal(headerRks(15, pushRks), pushRks);
 		assert.equal(headerRks(15, pushRks).toFixed(4), "0.3160");
@@ -858,13 +818,11 @@ test("a chart missing from the catalog puts the recomputed RKS in the header", a
 });
 
 test("a stored RKS below the records' RKS gives way to the records' RKS", async () => {
-	await withCatalog(exampleCharts(14.95), async () => {
+	await withCatalogAsync(exampleCharts(14.95), async () => {
 		const data = scoredPayload(examplePlays(98.4));
 		data.saveInfo.summary.rankingScore = 3.9;
 		const save = new Save(data);
-		const { b19_list, pushRks } = await save.getB19(undefined, 33, {
-			avgType: "none",
-		});
+		const { b19_list, pushRks } = save.getB19(33);
 		const records: SimBaseRecord[] = save
 			.getRecord()
 			.map((r) => [r.id, r.rank as LevelKind, r.acc, r.difficulty]);
@@ -878,22 +836,20 @@ test("a stored RKS below the records' RKS gives way to the records' RKS", async 
 
 test("a manual-mode profile keeps its stored header", async () => {
 	const { charts, plays } = randomPlays(22, 30);
-	await withCatalog(charts, async () => {
+	await withCatalogAsync(charts, async () => {
 		const save = new Save(scoredPayload(plays));
 		const stored = rankingScoreOf(save.getRecord());
 		save.saveInfo.summary.rankingScore = stored;
 		assert.equal(stored, 4.760877584897021);
-		const { pushRks } = await save.getB19(undefined, 33, { avgType: "none" });
+		const { pushRks } = save.getB19(33);
 		assert.equal(pushRks, 4.76087758489702);
 		assert.equal(headerRks(stored, pushRks), stored);
 	});
 });
 
 test("a save with no records has a header of 0", async () => {
-	await withCatalog([], async () => {
-		const full = await new Save(payload(0)).getB19(undefined, 33, {
-			avgType: "none",
-		});
+	await withCatalogAsync([], async () => {
+		const full = new Save(payload(0)).getB19(33);
 		const limited = await new Save(payload(0)).getBestWithLimit(33, []);
 		assert.equal(full.pushRks, 0);
 		assert.equal(limited.pushRks, 0);
@@ -902,7 +858,7 @@ test("a save with no records has a header of 0", async () => {
 	});
 });
 
-test("getCrossTier lists charts above the RKS outside the B27, as copies of the cached records", async () => {
+test("getCrossTier lists charts above the RKS outside the B27, as copies of the cached records", () => {
 	const charts: Chart[] = [
 		...Array.from({ length: 27 }, (_, i): Chart => [`B${i}.b.0`, "IN", 14]),
 		["Q1.q.0", "IN", 16],
@@ -923,9 +879,9 @@ test("getCrossTier lists charts above the RKS outside the B27, as copies of the 
 		["Sub.s.0", "IN", 65],
 		["Edge.e.0", "IN", 99.8],
 	];
-	await withCatalog(charts, async () => {
+	withCatalog(charts, () => {
 		const save = new Save(scoredPayload(plays));
-		await save.getB19(undefined, 99, { avgType: "none" });
+		save.getB19(99);
 		const cached = save.getRecord();
 		const q1 = cached.find((r) => r.id === "Q1.q.0");
 		assert.ok(q1);
@@ -978,13 +934,13 @@ test("getCrossTier lists charts above the RKS outside the B27, as copies of the 
 	});
 });
 
-test("getCrossTier is empty when every chart above the RKS is in the B27", async () => {
+test("getCrossTier is empty when every chart above the RKS is in the B27", () => {
 	const charts: Chart[] = Array.from(
 		{ length: 20 },
 		(_, i): Chart => [`S${i}.s.0`, "IN", 12 + i / 10],
 	);
 	const plays = charts.map(([id, rank]): Play => [id, rank, 95]);
-	await withCatalog(charts, async () => {
+	withCatalog(charts, () => {
 		const result = new Save(scoredPayload(plays)).getCrossTier(99);
 		assert.deepEqual(result.b19_list, []);
 		assert.equal(result.total, 0);

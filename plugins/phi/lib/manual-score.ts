@@ -52,6 +52,7 @@ export function validScore(v: unknown): v is number {
 }
 
 export function estimateScore(acc: number, fc: boolean) {
+	if (acc <= 0) return 0;
 	if (acc >= 100) return 1_000_000;
 	const judge = (acc / 100) * 900_000;
 	const combo = fc ? 100_000 : (acc / 100) * 100_000;

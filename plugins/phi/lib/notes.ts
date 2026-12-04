@@ -9,11 +9,7 @@ import {
 import { kvKey } from "./const.ts";
 import { evictOldest } from "./lru.ts";
 
-/**
- * Badge on each B30 row: peer averages, phib19 percentiles, phib19 rank, or nothing.
- * No "b30" (peer averages within their B30): phib19 answers it with no figures, so a
- * stored "b30" reads as "all" like the bot's other modes
- */
+/** No "b30": phib19 answers it with no figures, so a stored "b30" reads as "all" */
 export const B30_AVG_KINDS = ["all", "top", "rank", "none"] as const;
 export type B30AvgKind = (typeof B30_AVG_KINDS)[number];
 
@@ -21,8 +17,8 @@ export function isB30AvgKind(v: unknown): v is B30AvgKind {
 	return (B30_AVG_KINDS as readonly unknown[]).includes(v);
 }
 
-/** "rank" badges: among all records, players near the user's RKS (±0.05), or both lines */
-export const RANK_SCOPES = ["all", "band", "both"] as const;
+/** "band": players near the user's RKS (±0.05) */
+const RANK_SCOPES = ["all", "band", "both"] as const;
 export type RankScope = (typeof RANK_SCOPES)[number];
 
 export function isRankScope(v: unknown): v is RankScope {
@@ -33,8 +29,7 @@ export function rankScopeOf(notes: Pick<UserNotes, "rankScope">): RankScope {
 	return isRankScope(notes.rankScope) ? notes.rankScope : "all";
 }
 
-/** What the ±0.05 badge shows: the place ("#12 / 400") or the top share ("Top 3.0%") */
-export const RANK_BAND_SHOWS = ["place", "percent"] as const;
+const RANK_BAND_SHOWS = ["place", "percent"] as const;
 export type RankBandShow = (typeof RANK_BAND_SHOWS)[number];
 
 export function isRankBandShow(v: unknown): v is RankBandShow {
@@ -52,7 +47,13 @@ export function b30AvgKindOf(notes: Pick<UserNotes, "b30AvgKind">): B30AvgKind {
 	return isB30AvgKind(notes.b30AvgKind) ? notes.b30AvgKind : "all";
 }
 
-export type TaskObj = {
+export function shownB30AvgKind(
+	notes: Pick<UserNotes, "b30AvgKind" | "allowApiUsage">,
+): B30AvgKind {
+	return notes.allowApiUsage === false ? "none" : b30AvgKindOf(notes);
+}
+
+type TaskObj = {
 	song: string;
 	finished: boolean;
 	request: { type: string; rank: string; value: number };
@@ -65,23 +66,17 @@ export type UserNotes = {
 	task: TaskObj[];
 	theme: string;
 	noticeCode: number;
-	/** Read through b30AvgKindOf: the Discord bot may have stored another string */
 	b30AvgKind: B30AvgKind | (string & {});
 	b30AvgColor: "red" | "gold" | "blue" | "green";
-	/** Read through rankScopeOf */
 	rankScope?: RankScope;
-	/** Read through rankBandShowOf */
 	rankBandShow?: RankBandShow;
-	/** Wait for peer badges until late in the request instead of drawing after a short budget */
 	peerWait?: boolean;
-	stddevExcludeP3?: boolean;
 	allowApiUsage: boolean;
 	showB30Analysis: boolean;
 	showTagAnalysis: boolean;
 	showRecordStats: boolean;
-	/** Illustration id. Empty or missing keeps a random background */
+	stddevExcludeP3?: boolean;
 	cardBackground?: string;
-	/** Layout per card kind. Missing kinds use the classic layout */
 	cardStyle?: Partial<Record<StyledKind, CardStyle>>;
 	locale?: PhiLocale;
 };
@@ -223,51 +218,6 @@ export async function patchNotes(
 	});
 }
 
-export async function setShowTagAnalysis(db: Kv, userId: string, on: boolean) {
-	await patchNotes(db, userId, { showTagAnalysis: on });
-}
-
-export async function setShowRecordStats(db: Kv, userId: string, on: boolean) {
-	await patchNotes(db, userId, { showRecordStats: on });
-}
-
-export async function setStddevExcludeP3(db: Kv, userId: string, on: boolean) {
-	await patchNotes(db, userId, { stddevExcludeP3: on });
-}
-
 export async function setB30AvgKind(db: Kv, userId: string, kind: B30AvgKind) {
 	await patchNotes(db, userId, { b30AvgKind: kind });
-}
-
-export async function setRankScope(db: Kv, userId: string, scope: RankScope) {
-	await patchNotes(db, userId, { rankScope: scope });
-}
-
-export async function setRankBandShow(
-	db: Kv,
-	userId: string,
-	show: RankBandShow,
-) {
-	await patchNotes(db, userId, { rankBandShow: show });
-}
-
-export async function setPeerWait(db: Kv, userId: string, on: boolean) {
-	await patchNotes(db, userId, { peerWait: on });
-}
-
-export async function setCardBackground(
-	db: Kv,
-	userId: string,
-	cardBackground: string,
-) {
-	await patchNotes(db, userId, { cardBackground });
-}
-
-export async function setCardStyle(
-	db: Kv,
-	userId: string,
-	kind: StyledKind,
-	style: CardStyle,
-) {
-	await patchNotes(db, userId, { cardStyle: { kind, style } });
 }

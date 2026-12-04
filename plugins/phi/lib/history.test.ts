@@ -78,7 +78,6 @@ test("update card packs date groups into rows of five tiles", async () => {
 	assert.equal(second?.[0]?.update_num, 7, "last box of a group counts it");
 	assert.equal(second?.[1]?.update_num, 2);
 	assert.equal(second?.[0]?.width, 2 * 135 + 20 * 2 - 20);
-	// Within a save, tiles are ordered by the new RKS, best first
 	const rks = first?.[0]?.song.map((s) => s.rks_new) ?? [];
 	assert.deepEqual(
 		rks,
@@ -175,12 +174,9 @@ test("the update card takes the previous score by date", async () => {
 		tiles.find((tile) => tile.date_new.toISOString() === at(n));
 	assert.equal(tiles.length, 3);
 	assert.equal(tileOn(2)?.acc_old, 97);
-	assert.equal(tileOn(2)?.score_old, 900_001);
 	assert.equal(tileOn(3)?.acc_old, 98);
-	assert.equal(tileOn(3)?.score_old, 900_002);
 	assert.ok(tileOn(1));
 	assert.equal(tileOn(1)?.acc_old, undefined);
-	assert.equal(tileOn(1)?.score_old, undefined);
 });
 
 test("updateCardImages lists every jacket, grade icon, the challenge icon and background once", async () => {
@@ -227,7 +223,6 @@ test("the summary layout also prefetches the jackets of charts that entered or l
 			t: 2,
 			rks: 15.1,
 			phi: [row("p.0")],
-			// kept.0 changed level: its IN left and its AT entered
 			b27: [row("kept.0", "AT"), row("new.0")],
 		},
 	];

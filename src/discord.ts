@@ -23,7 +23,6 @@ import {
 	MessageFlags,
 	ModalBuilder,
 	PermissionFlagsBits,
-	Partials,
 	REST,
 	type RepliableInteraction,
 	Routes,
@@ -38,7 +37,6 @@ import { logger } from "./logger.ts";
 import { replyPrivately, wantsPrivate } from "./reply-private.ts";
 import type {
 	AppConfig,
-	CollectOptions,
 	ModalSpec,
 	Permission,
 	ReplyPayload,
@@ -309,16 +307,19 @@ async function kvGetFast(
 	key: string,
 	ms = 800,
 ): Promise<string | undefined> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
 		return await Promise.race([
 			db.get(key),
 			new Promise<undefined>((resolve) => {
-				setTimeout(() => resolve(undefined), ms);
+				timer = setTimeout(() => resolve(undefined), ms);
 			}),
 		]);
 	} catch (err) {
 		logger.warn("kv get failed", key, String(err));
 		return undefined;
+	} finally {
+		clearTimeout(timer);
 	}
 }
 
@@ -443,12 +444,10 @@ async function handleInteractionOnce(host: Host, i: Interaction) {
 				optionValues(i),
 			);
 			await i.respond(
-				choices
-					.slice(0, 25)
-					.map((c) => ({
-						name: c.name.slice(0, 100),
-						value: String(c.value).slice(0, 100),
-					})),
+				choices.slice(0, 25).map((c) => ({
+					name: c.name.slice(0, 100),
+					value: String(c.value).slice(0, 100),
+				})),
 			);
 			return;
 		}
@@ -492,24 +491,26 @@ async function handleInteractionOnce(host: Host, i: Interaction) {
 			}
 		}
 
-		const cd = Number((await kvGetFast(host.app.db, "bot:cooldown")) || "0");
-		if (cd > 0 && !isOwner) {
-			const last = Number(
-				(await kvGetFast(host.app.db, `bot:cd:${i.user.id}`)) || "0",
-			);
-			const wait = last + cd * 1000 - Date.now();
-			if (wait > 0) {
-				const msg = `Cooldown: ${Math.ceil(wait / 1000)}s`;
-				if (deferred && publicDefer)
-					await replyPrivately(target, { content: msg });
-				else if (deferred) await target.editReply({ content: msg });
-				else if (!i.replied && !i.deferred)
-					await i.reply({ content: msg, flags: MessageFlags.Ephemeral });
-				return;
+		if (!isOwner) {
+			const cd = Number((await kvGetFast(host.app.db, "bot:cooldown")) || "0");
+			if (cd > 0) {
+				const last = Number(
+					(await kvGetFast(host.app.db, `bot:cd:${i.user.id}`)) || "0",
+				);
+				const wait = last + cd * 1000 - Date.now();
+				if (wait > 0) {
+					const msg = `Cooldown: ${Math.ceil(wait / 1000)}s`;
+					if (deferred && publicDefer)
+						await replyPrivately(target, { content: msg });
+					else if (deferred) await target.editReply({ content: msg });
+					else if (!i.replied && !i.deferred)
+						await i.reply({ content: msg, flags: MessageFlags.Ephemeral });
+					return;
+				}
+				await host.app.db
+					.set(`bot:cd:${i.user.id}`, String(Date.now()), cd * 1000)
+					.catch(() => undefined);
 			}
-			await host.app.db
-				.set(`bot:cd:${i.user.id}`, String(Date.now()), cd * 1000)
-				.catch(() => undefined);
 		}
 
 		const ctx = host.createContext({
@@ -535,18 +536,6 @@ async function handleInteractionOnce(host: Host, i: Interaction) {
 				publicDefer = false;
 				sent = false;
 				return result.values;
-			},
-			collect: async (opts?: CollectOptions) => {
-				const channel = i.channel;
-				if (!channel || !("awaitMessages" in channel)) return undefined;
-				const collected = await channel.awaitMessages({
-					filter: (m) =>
-						m.author.id === i.user.id &&
-						(!opts?.filter || opts.filter(m.content)),
-					max: opts?.max ?? 1,
-					time: opts?.timeoutMs ?? 60_000,
-				});
-				return collected.first()?.content;
 			},
 			reply: async (payload) => {
 				const body = replyBody(payload);
@@ -810,13 +799,7 @@ export async function startDiscord(host: Host) {
 
 	const client = new Client({
 		...clientShardOptions(shards),
-		intents: [
-			GatewayIntentBits.Guilds,
-			GatewayIntentBits.GuildMessages,
-			GatewayIntentBits.DirectMessages,
-			GatewayIntentBits.MessageContent,
-		],
-		partials: [Partials.Channel, Partials.Message],
+		intents: [GatewayIntentBits.Guilds],
 		rest: { agent },
 	});
 
@@ -838,11 +821,6 @@ export async function startDiscord(host: Host) {
 	client.once("clientReady", onReady);
 	client.on("shardError", (error, id) => {
 		logger.error(`shard ${id}`, error);
-	});
-
-	client.on("raw", (packet: { t?: string | null }) => {
-		if (packet.t === "INTERACTION_CREATE")
-			logger.info("gateway INTERACTION_CREATE");
 	});
 
 	client.on("interactionCreate", (i) => {

@@ -22,8 +22,14 @@ type Entry = {
 const cache = new Map<string, Entry>();
 let cachedBytes = 0;
 
+const EMOJI_URL_PREFIX = "https://cdn.jsdelivr.net/gh/googlefonts/noto-emoji";
+
 function isRemote(src: unknown): src is string {
 	return typeof src === "string" && /^https?:\/\//i.test(src);
+}
+
+export function isEmojiImageUrl(src: unknown): src is string {
+	return typeof src === "string" && src.startsWith(EMOJI_URL_PREFIX);
 }
 
 function startsWith(bytes: Uint8Array, sig: number[], at = 0) {
@@ -79,6 +85,7 @@ async function readCapped(
 export async function fetchImage(url: string): Promise<Uint8Array | undefined> {
 	try {
 		const res = await fetch(url, {
+			redirect: "manual",
 			signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
 		});
 		const type = res.headers.get("content-type") ?? "";
@@ -208,14 +215,19 @@ export async function withRemoteImages(
 		opts.emoji === false ? tree : (extractEmojis(tree, "noto") as Node);
 	const urls = remoteImageUrls(node);
 	if (!urls.length) return { node, images: [] };
+	const allowed: string[] = [];
+	const gone = new Set<string>();
+	for (const src of urls) {
+		if (isEmojiImageUrl(src)) allowed.push(src);
+		else gone.add(src);
+	}
 	const fetched = await Promise.all(
-		urls.map(async (src) => ({
+		allowed.map(async (src) => ({
 			src,
 			data: await remoteImageBytes(src, fetchOne),
 		})),
 	);
 	const images: ImageSource[] = [];
-	const gone = new Set<string>();
 	for (const { src, data } of fetched) {
 		if (data) images.push({ src, data });
 		else gone.add(src);

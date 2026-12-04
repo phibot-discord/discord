@@ -9,6 +9,7 @@ import type { PhiRuntime } from "./runtime.ts";
 import { Save } from "./save.ts";
 import {
 	asSessionToken,
+	blobRegion,
 	clearUser,
 	getBoundToken,
 	getToken,
@@ -29,7 +30,25 @@ const saveInfo = {
 	PlayerId: "p",
 };
 
-function cachedSave() {
+const UNLOCKS = {
+	v: 1,
+	collection: { alpa: [2, 2] },
+	avatar: ["Glaciaxion"],
+	single: [],
+	illustration: [],
+};
+
+function cachedSave(global = false, unlocks: unknown = UNLOCKS) {
+	return JSON.stringify({
+		session: TOKEN,
+		global,
+		saveInfo,
+		gameRecord: { song: [] },
+		unlocks,
+	});
+}
+
+function blobBeforeUnlocks() {
 	return JSON.stringify({
 		session: TOKEN,
 		global: false,
@@ -60,6 +79,7 @@ function mockRt(opts: {
 		gameuser = undefined;
 		gamesettings = undefined;
 		Recordver = 1;
+		unlocks: unknown = UNLOCKS;
 		constructor(session: string, global = false) {
 			this.session = session;
 			this.global = global;
@@ -146,7 +166,13 @@ test("failed TapTap fetch reads only the save blob and writes nothing", async ()
 		() => updateSave(rt, db, "tap-timeout", { bound: TOKEN }),
 		(err: unknown) => err instanceof TapApiError,
 	);
-	assert.deepEqual(log, [`kv:${SAVE_KEY}`, "user:false", "taptap"]);
+	assert.deepEqual(log, [
+		`kv:${SAVE_KEY}`,
+		"user:false",
+		"taptap",
+		"user:true",
+		"taptap",
+	]);
 });
 
 test("the save blob read overlaps the TapTap call", async () => {
@@ -154,7 +180,6 @@ test("the save blob read overlaps the TapTap call", async () => {
 	const rt = mockRt({
 		log,
 		getSaveInfo: async () => {
-			// TapTap is still working when the blob read has already gone out
 			assert.ok(log.includes(`kv:${SAVE_KEY}`));
 		},
 	});
@@ -204,7 +229,7 @@ test("a history write that fails once is retried", async () => {
 	const log: string[] = [];
 	const rt = mockRt({
 		log,
-		saveUrl: "https://example.test/retry-write.zip",
+		saveUrl: "https://example.test/retry.zip",
 		getSaveInfo: async () => undefined,
 	});
 	const kv = new Map<string, string>();
@@ -216,7 +241,7 @@ test("a history write that fails once is retried", async () => {
 			throw new Error("KV write failed");
 		kv.set(key, value);
 	};
-	await updateSave(rt, db, "history-retry-write", { bound: TOKEN });
+	await updateSave(rt, db, "history-retry", { bound: TOKEN });
 	assert.equal(historyWrites, 2);
 	const stored = kv.get(HISTORY_KEY);
 	assert.ok(stored, "history written on the second try");
@@ -227,7 +252,7 @@ test("a history read that fails once is retried", async () => {
 	const log: string[] = [];
 	const rt = mockRt({
 		log,
-		saveUrl: "https://example.test/retry-read.zip",
+		saveUrl: "https://example.test/read-retry.zip",
 		getSaveInfo: async () => undefined,
 	});
 	const kv = new Map<string, string>();
@@ -235,19 +260,21 @@ test("a history read that fails once is retried", async () => {
 	const get = db.get;
 	let historyReads = 0;
 	db.get = async (key: string) => {
-		if (key === HISTORY_KEY && historyReads++ === 0)
+		if (key === HISTORY_KEY && historyReads++ === 0) {
+			log.push(`kv:${key}`);
 			throw new Error("KV read failed");
+		}
 		return get(key);
 	};
 	db.set = async (key: string, value: string) => {
 		log.push(`set:${key}`);
 		kv.set(key, value);
 	};
-	await updateSave(rt, db, "history-retry-read", { bound: TOKEN });
-	assert.equal(historyReads, 2);
+	await updateSave(rt, db, "history-read-retry", { bound: TOKEN });
 	const stored = kv.get(HISTORY_KEY);
-	assert.ok(stored, "history written after the second read");
+	assert.ok(stored, "history written after a fresh read");
 	assert.equal(typeof JSON.parse(stored), "object");
+	assert.equal(historyReads, 2);
 });
 
 test("binding a new token writes it", async () => {
@@ -338,7 +365,6 @@ test("a token read still in flight when the user unbinds does not bring the toke
 		if (slow) await gate;
 		return TOKEN;
 	};
-	// A card request's read starts, then an unbind (fast reads) completes
 	const stale = getBoundToken(rt, "race");
 	slow = false;
 	assert.equal(await clearUser(rt, "race"), true);
@@ -391,6 +417,94 @@ test("bind with an explicit region does not retry the other TapTap host", async 
 		updateSave(rt, db, "bind-cn", { token: TOKEN, global: false }),
 	);
 	assert.deepEqual(log, ["kv:token", `kv:${SAVE_KEY}`, "user:false", "taptap"]);
+});
+
+test("an unknown region whose first TapTap host times out tries the other host and remembers it", async () => {
+	const log: string[] = [];
+	const rt = mockRt({
+		log,
+		getSaveInfo: async (global) => {
+			if (!global) throw new TapApiError("TapAPI timed out", true);
+		},
+	});
+	const db = mockDb({ log, save: cachedSave(true) });
+	await updateSave(rt, db, "gb-timeout", { bound: TOKEN });
+	assert.deepEqual(log.filter((step) => !step.startsWith("kv:")).slice(0, 4), [
+		"user:false",
+		"taptap",
+		"user:true",
+		"taptap",
+	]);
+	log.length = 0;
+	await updateSave(rt, db, "gb-timeout", { bound: TOKEN });
+	assert.deepEqual(
+		log.filter((step) => step.startsWith("user:")),
+		["user:true"],
+		"the region that answered is tried first",
+	);
+});
+
+test("an unknown region still reports TapTap down when the other host rejects the token", async () => {
+	const log: string[] = [];
+	const rt = mockRt({
+		log,
+		getSaveInfo: async (global) => {
+			if (!global) throw new TapApiError("TapAPI timed out", true);
+			throw new Error("Phigros cloud 400 Bad Request");
+		},
+	});
+	const db = mockDb({ log, save: cachedSave() });
+	await assert.rejects(
+		() => updateSave(rt, db, "cn-down", { bound: TOKEN }),
+		(err: unknown) => err instanceof TapApiError,
+	);
+	assert.deepEqual(
+		log.filter((step) => step.startsWith("user:")),
+		["user:false", "user:true"],
+	);
+});
+
+test("a remembered region does not retry the other TapTap host when TapTap is down", async () => {
+	const log: string[] = [];
+	let down = false;
+	const rt = mockRt({
+		log,
+		getSaveInfo: async () => {
+			if (down) throw new TapApiError("TapAPI timed out", true);
+		},
+	});
+	const db = mockDb({ log, save: cachedSave() });
+	await updateSave(rt, db, "cn-known", { bound: TOKEN });
+	down = true;
+	log.length = 0;
+	await assert.rejects(
+		() => updateSave(rt, db, "cn-known", { bound: TOKEN }),
+		(err: unknown) => err instanceof TapApiError,
+	);
+	assert.deepEqual(log, ["user:false", "taptap"]);
+});
+
+test("a save blob already in memory picks the TapTap host it was saved under", async () => {
+	const log: string[] = [];
+	const rt = mockRt({
+		log,
+		getSaveInfo: async (global) => {
+			if (global) throw new TapApiError("TapAPI timed out", true);
+		},
+	});
+	const db = mockDb({ log, save: cachedSave(true) });
+	// The page view before the refresh read the blob on this instance
+	assert.ok(await readSaveRaw(db, TOKEN));
+	log.length = 0;
+	await assert.rejects(
+		() => updateSave(rt, db, "gb-blob", { bound: TOKEN }),
+		(err: unknown) => err instanceof TapApiError,
+	);
+	assert.deepEqual(
+		log.filter((step) => !step.startsWith("kv:")),
+		["user:true", "taptap"],
+		"no CN hop first, and no CN retry while GB is down",
+	);
 });
 
 const empty = () => new Error("TK 对应存档列表为空，请检查是否同步存档QAQ！");
@@ -453,6 +567,63 @@ test("a remembered region that accepted the session reports its own error and th
 	assert.deepEqual(userSteps(log), ["user:false"]);
 });
 
+test("an outage after a guessed region accepted the session is not retried on the other region", async () => {
+	const log: string[] = [];
+	const { rt } = regionPair(
+		log,
+		() => markSessionAccepted(new TapApiError("TapAPI timed out", true)),
+		() => new Error("Phigros cloud 400 "),
+	);
+	const db = mockDb({ log, save: cachedSave() });
+	await assert.rejects(
+		() => updateSave(rt, db, "accepted-outage", { bound: TOKEN }),
+		(err: unknown) => err instanceof TapApiError,
+	);
+	assert.deepEqual(userSteps(log), ["user:false"]);
+});
+
+test("an error from a second region that accepted the session wins over the first region's outage", async () => {
+	const log: string[] = [];
+	const { rt } = regionPair(
+		log,
+		() => new TapApiError("TapAPI timed out", true),
+		() => markSessionAccepted(empty()),
+	);
+	const db = mockDb({ log, save: cachedSave() });
+	await assert.rejects(
+		() => updateSave(rt, db, "accepted-second", { bound: TOKEN }),
+		/存档列表为空/,
+	);
+});
+
+test("a TapTap rate limit on the first region is reported when the other region also fails", async () => {
+	const log: string[] = [];
+	const { rt } = regionPair(
+		log,
+		() => new TapApiError("TapAPI 429 ", false, 429),
+		() => new Error("Phigros cloud 400 "),
+	);
+	const db = mockDb({ log, save: cachedSave() });
+	await assert.rejects(
+		() => updateSave(rt, db, "limited-first", { bound: TOKEN }),
+		(err: unknown) => err instanceof TapApiError && err.status === 429,
+	);
+});
+
+test("when both regions are down the second region's outage is reported", async () => {
+	const log: string[] = [];
+	const { rt } = regionPair(
+		log,
+		() => new TapApiError("TapAPI timed out", true),
+		() => new TapApiError("TapAPI 503 ", false, 503),
+	);
+	const db = mockDb({ log, save: cachedSave() });
+	await assert.rejects(
+		() => updateSave(rt, db, "both-down", { bound: TOKEN }),
+		(err: unknown) => err instanceof TapApiError && err.status === 503,
+	);
+});
+
 test("a remembered region that rejects the session still tries the other region and reports its error", async () => {
 	const log: string[] = [];
 	const { rt, state } = regionPair(
@@ -513,7 +684,6 @@ test("re-signed save URL with the same modified time does not re-download", asyn
 	assert.equal(log.includes("download"), false);
 });
 
-/** Lets the background work queued by an unbind run */
 const settle = () => new Promise((r) => setImmediate(r));
 
 test("unbind deletes the save blob in the background, without listing users or touching the history", async () => {
@@ -604,7 +774,6 @@ test("a blob read still in flight when the user unbinds is not memoised", async 
 	assert.deepEqual(log, [`kv:${SAVE_KEY}`], "the late read was not remembered");
 });
 
-/** The mock store, with a binding that unbinds and other instances can drop */
 function liveBinding(rt: PhiRuntime, log: string[]) {
 	const state = { bound: true };
 	const store = rt.store as unknown as {
@@ -711,7 +880,6 @@ test("a remembered revision skips the KV read for 10 minutes, then a refresh rew
 			[],
 			"inside the window the remembered revision is trusted",
 		);
-		// The hit above must not have renewed the window
 		clock += 60_001;
 		log.length = 0;
 		await updateSave(rt, db, "trust", { bound: TOKEN });
@@ -721,4 +889,131 @@ test("a remembered revision skips the KV read for 10 minutes, then a refresh rew
 	} finally {
 		Date.now = orig;
 	}
+});
+
+function kvDb(log: string[], blob: string) {
+	const kv = new Map<string, string>([[SAVE_KEY, blob]]);
+	const db: Kv = mockDb({ log });
+	db.get = async (key: string) => {
+		log.push(`kv:${key}`);
+		return kv.get(key);
+	};
+	db.set = async (key: string, value: string) => {
+		log.push(`set:${key}`);
+		kv.set(key, value);
+	};
+	return { kv, db };
+}
+
+test("a cached blob without unlock data downloads the save once and adds only that field", async () => {
+	const log: string[] = [];
+	const rt = mockRt({ log, getSaveInfo: async () => undefined });
+	const before = blobBeforeUnlocks();
+	const { kv, db } = kvDb(log, before);
+	const save = await updateSave(rt, db, "fill", { bound: TOKEN });
+	assert.ok(log.includes("download"));
+	assert.deepEqual(
+		log.filter((step) => step.startsWith("set:")),
+		[`set:${SAVE_KEY}`],
+		"no B30 snapshot, no history entry",
+	);
+	assert.equal(log.includes(`kv:${HISB30_KEY("fill")}`), false);
+	assert.equal(log.includes(`kv:${HISTORY_KEY}`), false);
+	const stored = kv.get(SAVE_KEY) ?? "";
+	assert.deepEqual(JSON.parse(stored), {
+		...JSON.parse(before),
+		unlocks: UNLOCKS,
+	});
+	assert.equal(blobRegion(stored), false);
+	assert.deepEqual(save.unlocks, UNLOCKS);
+	assert.equal(save.saveInfo.PlayerId, "p");
+	log.length = 0;
+	await updateSave(rt, db, "fill", { bound: TOKEN });
+	assert.equal(log.includes("download"), false, "filled in once");
+	resetSaveBlobMemForTest();
+	log.length = 0;
+	const again = await updateSave(rt, db, "fill", { bound: TOKEN });
+	assert.equal(
+		log.includes("download"),
+		false,
+		"another instance reads it from KV",
+	);
+	assert.deepEqual(again.unlocks, UNLOCKS);
+});
+
+test("an unreadable gameKey stays stored as such and is not downloaded again", async () => {
+	const log: string[] = [];
+	const rt = mockRt({ log, getSaveInfo: async () => undefined });
+	const { db } = kvDb(log, cachedSave(false, { v: 1, error: "format" }));
+	const save = await updateSave(rt, db, "unreadable", { bound: TOKEN });
+	assert.equal(log.includes("download"), false);
+	assert.equal(log.includes(`set:${SAVE_KEY}`), false);
+	assert.deepEqual(save.unlocks, { v: 1, error: "format" });
+});
+
+test("a fill-in whose download fails keeps the cached save, writes nothing and tries again next time", async () => {
+	const log: string[] = [];
+	const rt = mockRt({
+		log,
+		getSaveInfo: async () => undefined,
+		buildRecord: async () => {
+			throw new Error("下载存档失败 500");
+		},
+	});
+	const { db } = kvDb(log, blobBeforeUnlocks());
+	const save = await updateSave(rt, db, "fill-fail", { bound: TOKEN });
+	assert.equal(save.unlocks, undefined);
+	assert.equal(log.includes(`set:${SAVE_KEY}`), false);
+	log.length = 0;
+	await updateSave(rt, db, "fill-fail", { bound: TOKEN });
+	assert.ok(log.includes("download"));
+});
+
+test("a fill-in that cannot be stored still hands back the save and is tried again next time", async () => {
+	const log: string[] = [];
+	const rt = mockRt({ log, getSaveInfo: async () => undefined });
+	const { db } = kvDb(log, blobBeforeUnlocks());
+	db.set = async (key: string) => {
+		log.push(`set:${key}`);
+		throw new Error("kv down");
+	};
+	const save = await updateSave(rt, db, "fill-unstored", { bound: TOKEN });
+	assert.deepEqual(save.unlocks, UNLOCKS);
+	assert.ok(log.includes(`set:${SAVE_KEY}`));
+	log.length = 0;
+	await updateSave(rt, db, "fill-unstored", { bound: TOKEN });
+	assert.ok(log.includes("download"));
+});
+
+test("an unbind during the fill-in download writes neither the blob nor the memo back", async () => {
+	const log: string[] = [];
+	const rt = mockRt({
+		log,
+		getSaveInfo: async () => undefined,
+		buildRecord: async () => {
+			binding.bound = false;
+		},
+	});
+	const binding = liveBinding(rt, log);
+	const { db } = kvDb(log, blobBeforeUnlocks());
+	await updateSave(rt, db, "fill-gone", { bound: TOKEN });
+	assert.ok(log.includes("download"));
+	assert.equal(log.includes(`set:${SAVE_KEY}`), false);
+	log.length = 0;
+	await readSaveRaw(db, TOKEN, { memo: true });
+	assert.deepEqual(log, [`kv:${SAVE_KEY}`], "nothing memoised");
+});
+
+test("a changed save stores its unlock data with the new blob", async () => {
+	const log: string[] = [];
+	const rt = mockRt({
+		log,
+		saveUrl: "https://example.test/unlocks.zip",
+		getSaveInfo: async () => undefined,
+	});
+	const { kv, db } = kvDb(log, blobBeforeUnlocks());
+	await updateSave(rt, db, "changed-unlocks", { bound: TOKEN });
+	const stored = JSON.parse(kv.get(SAVE_KEY) ?? "{}");
+	assert.match(stored.saveInfo.gameFile.url, /unlocks\.zip/);
+	assert.deepEqual(stored.unlocks, UNLOCKS);
 });

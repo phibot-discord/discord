@@ -16,7 +16,7 @@
         <div class="playerId">
             <p name="pvis"{{if nameStyle}} style="{{nameStyle}}"{{/if}}>{{#gameuser.PlayerId}}</p>
         </div><div class="rks clip-box">
-            <p>{{gameuser.rks.toFixed(4)}}{{if rksStddev > 0}} <span class="rks-sd">±{{rksStddev.toFixed(2)}}</span>{{/if}}</p>
+            <p>{{(+(gameuser.rks || 0)).toFixed(4)}}{{if rksStddev > 0}} <span class="rks-sd">±{{(+(rksStddev || 0)).toFixed(2)}}</span>{{/if}}</p>
         </div><div class="avatar clip-box">
             <img src="{{_res_path}}html/avatar/{{gameuser.avatar}}.png" alt="{{gameuser.avatar}}">
         </div>
@@ -68,10 +68,10 @@
             </div>
             <div class="rank-{{song.rank}} clip-box">
                 <div class="org">
-                    <p>{{song.rank}}&nbsp;{{song.difficulty.toFixed(1)}}</p>
+                    <p>{{song.rank}}&nbsp;{{(+(song.difficulty || 0)).toFixed(1)}}</p>
                 </div>
                 <div class="rel">
-                    <p>{{song.rks.toFixed(4)}}</p>
+                    <p>{{(+(song.rks || 0)).toFixed(4)}}</p>
                 </div>
             </div>
         </div>
@@ -86,7 +86,7 @@
                     <div class="line"></div>
                     <div class="acc-box">
                         <div class="acc">
-                            <p>{{song.acc.toFixed(4)}}%</p>
+                            <p>{{(+(song.acc || 0)).toFixed(4)}}%</p>
                         </div>
                         <div class="suggest suggest-kind-{{song.suggestType}}">
                             <div class="suggest-tip"></div>
@@ -209,10 +209,10 @@
             </div>
             <div class="rank-{{song.rank}} clip-box">
                 <div class="org">
-                    <p>{{song.rank}}&nbsp;{{song.difficulty.toFixed(1)}}</p>
+                    <p>{{song.rank}}&nbsp;{{(+(song.difficulty || 0)).toFixed(1)}}</p>
                 </div>
                 <div class="rel">
-                    <p>{{song.cross || song.rks.toFixed(4)}}</p>
+                    <p>{{song.cross || (+(song.rks || 0)).toFixed(4)}}</p>
                 </div>
             </div>
         </div>
@@ -227,7 +227,7 @@
                     <div class="line"></div>
                     <div class="acc-box">
                         <div class="acc">
-                            <p>{{song.acc.toFixed(4)}}%</p>
+                            <p>{{(+(song.acc || 0)).toFixed(4)}}%</p>
                         </div>
                         <div class="suggest suggest-kind-{{song.suggestType}}">
                             <div class="suggest-tip"></div>
@@ -384,7 +384,7 @@
                 <p class="analysis-kicker">RKS DISTRIBUTION</p>
                 <p class="analysis-title">{{t.histTitle}}</p>
             </div>
-            <div class="histogram-summary" style="text-align:right;flex:none;min-width:140px"><p class="histogram-avg-label" style="font-size:12px;color:rgba(255,255,255,0.75)">{{t.avgRks}}</p><p style="font-size:24px;color:#ffffff;font-family:Aldrich,PHI">{{b30Analysis.histogram.average.toFixed(4)}}</p></div>
+            <div class="histogram-summary" style="text-align:right;flex:none;min-width:140px"><p class="histogram-avg-label" style="font-size:12px;color:rgba(255,255,255,0.75)">{{t.avgRks}}</p><p style="font-size:24px;color:#ffffff;font-family:Aldrich,PHI">{{(+(b30Analysis.histogram.average || 0)).toFixed(4)}}</p></div>
         </div>
         <div class="histogram-chart" style="position:relative;width:100%;height:178px;padding-top:8px;overflow:hidden">
             <div class="histogram-plot" style="position:relative;width:100%;height:164px;overflow:hidden">
@@ -398,7 +398,7 @@
                     {{each hist.ticks tick}}
                     <div class="histogram-grid-line" style="position:absolute;left:0;right:0;bottom:{{tick.bottom}}px;border-top:1px dashed rgba(255,255,255,0.28)"></div>
                     {{/each}}
-                    <div class="average-marker" style="position:absolute;left:0;right:0;bottom:{{hist.avgBottom}}px;height:2px;background:#ffffff"><p style="position:absolute;top:-14px;right:4px;margin:0;padding:0;white-space:nowrap;font-size:9px;line-height:1;color:#ffffff">AVG {{b30Analysis.histogram.average.toFixed(4)}}</p></div>
+                    <div class="average-marker" style="position:absolute;left:0;right:0;bottom:{{hist.avgBottom}}px;height:2px;background:#ffffff"><p style="position:absolute;top:-14px;right:4px;margin:0;padding:0;white-space:nowrap;font-size:9px;line-height:1;color:#ffffff">AVG {{(+(b30Analysis.histogram.average || 0)).toFixed(4)}}</p></div>
                 </div>
                 <div class="histogram-bars" style="position:absolute;left:40px;right:3px;top:0;height:164px;display:flex;flex-direction:row;align-items:stretch">
                     {{each hist.slots slot}}

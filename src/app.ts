@@ -10,7 +10,6 @@ import { compileArt } from "./render/html.ts";
 import type {
 	App,
 	AppConfig,
-	CollectOptions,
 	Context,
 	FontEntry,
 	Kv,
@@ -37,14 +36,12 @@ export type Host = {
 		reply?: Context["reply"];
 		defer?: Context["defer"];
 		showModal?: Context["showModal"];
-		collect?: Context["collect"];
 	}) => Context;
 };
 
 const missingModal = async (_spec: ModalSpec) => {
 	throw new Error("showModal is only available on a Discord interaction");
 };
-const missingCollect = async (_opts?: CollectOptions) => undefined;
 
 /**
  * The render stack is shared with the WebUI verbatim, and those modules read
@@ -200,6 +197,8 @@ export async function createHost(
 	for (const p of loaded.plugins) {
 		await p.setup?.(app);
 	}
+	// Begin Rust font registration immediately so it overlaps Discord gateway login
+	void engine.warmFonts().catch(() => undefined);
 
 	const commands = [...loaded.commands, ...extraCommands];
 	app.service("meta", {
@@ -222,7 +221,6 @@ export async function createHost(
 		reply: partial.reply || (async () => undefined),
 		defer: partial.defer || (async () => undefined),
 		showModal: partial.showModal || missingModal,
-		collect: partial.collect || missingCollect,
 	});
 
 	return {

@@ -5,7 +5,7 @@ import {
 	DEFAULT_CARD_STYLE,
 	isStyledKind,
 } from "../lib/card-styles.ts";
-import { getNotes, setCardStyle } from "../lib/notes.ts";
+import { getNotes, patchNotes } from "../lib/notes.ts";
 import { STYLE_NAMES } from "../lib/send-card.ts";
 import { isBanned } from "../lib/util.ts";
 
@@ -78,12 +78,12 @@ export default defineCommand({
 			});
 			return;
 		}
-		await setCardStyle(
-			ctx.db,
-			ctx.userId,
-			kind,
-			style as (typeof CARD_STYLES)[typeof kind][number],
-		);
+		await patchNotes(ctx.db, ctx.userId, {
+			cardStyle: {
+				kind,
+				style: style as (typeof CARD_STYLES)[typeof kind][number],
+			},
+		});
 		await ctx.reply({
 			content: `**${KIND_NAMES[kind]}** now uses the ${STYLE_NAMES[style as keyof typeof STYLE_NAMES]} layout, here and on the web UI.`,
 			ephemeral: true,

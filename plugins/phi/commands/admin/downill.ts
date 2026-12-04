@@ -1,8 +1,8 @@
 import { homedir } from "node:os";
+import { cfFetch } from "../../../../src/cf-fetch.ts";
 import { mirrorJackets } from "../../../../src/ill-mirror.ts";
 import { logger } from "../../../../src/logger.ts";
 import { illDir } from "../../../../src/paths.ts";
-import { cfFetch } from "../../../../src/cf-fetch.ts";
 import {
 	listR2Objects,
 	publicObjectUrl,
@@ -51,7 +51,9 @@ export default defineCommand({
 					const res = await cfFetch(
 						item.etag ? `${url}?v=${encodeURIComponent(item.etag)}` : url,
 					);
-					return res.ok ? Buffer.from(await res.arrayBuffer()) : undefined;
+					if (res.ok) return Buffer.from(await res.arrayBuffer());
+					await res.body?.cancel().catch(() => undefined);
+					return undefined;
 				},
 				onProgress: (done, total) => {
 					if (done === total || done - logged >= 100) {

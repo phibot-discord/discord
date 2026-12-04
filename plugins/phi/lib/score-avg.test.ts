@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { rankKey } from "./leaderboard.ts";
+import { LeaderboardError, rankKey } from "./leaderboard.ts";
 import {
 	apiSongId,
 	applyAccAvgMap,
 	applyAccRank,
 	attachB19AccAvg,
 	fetchAllSongAccAvg,
+	memo,
 	RANK_BAND_TAG,
 	rankBand,
+	resetScoreAvgMemForTest,
 	rksAvgBand,
 	rksAvgBandUp,
 	type ScoreAvgSong,
@@ -238,7 +240,6 @@ test("rank mode badges every row with its estimated place among phib19 records",
 					rows: new Map([
 						[rankKey(queries[0]!), { better: 2032, total: 70387 }],
 						[rankKey(queries[2]!), { better: 3610, total: 70387 }],
-						// phib19 has no records on this chart
 						[rankKey(queries[3]!), { better: 0, total: 0 }],
 					]),
 					partial: false,
@@ -247,7 +248,6 @@ test("rank mode badges every row with its estimated place among phib19 records",
 		},
 	);
 	assert.deepEqual(res, { partial: false });
-	// LEGACY rows are never asked about; phi and b19 rows both are
 	assert.deepEqual(
 		asked.map((q) => `${q.songId}:${q.rank}`),
 		["Ap.0:AT", "Ap.0:AT", "Mid.0:IN", "Gone.0:HD"],
@@ -256,15 +256,13 @@ test("rank mode badges every row with its estimated place among phib19 records",
 	assert.equal(b19[1]?.accAvg, "#3,611 / 70,388 · Top 5.1%");
 	assert.equal(b19[1]?.accRank?.pos, "#3,611");
 	assert.equal(b19[1]?.accRank?.ap, false);
-	// An AP is #1, tied with every AP record; its percent is the AP group's share,
-	// labelled as such ("Top 2.9%" next to #1 would contradict it)
+	// An AP is #1, tied with every AP record, so its percent is the AP group's share
 	assert.equal(phi[0]?.accRank?.pos, "#1");
 	assert.equal(phi[0]?.accRank?.tied, 2032);
 	assert.equal(phi[0]?.accRank?.ap, true);
 	assert.equal(phi[0]?.accRank?.pct, "AP 2.9%");
 	assert.equal(phi[0]?.accAvg, "#1 / 70,388 · AP 2.9%");
 	assert.equal(b19[2]?.accAvg, undefined);
-	// phib19 had no row for this one: no badge, but the card is complete
 	assert.equal(b19[3]?.accAvg, undefined);
 	assert.equal(b19[1]?.accRanks?.length, 1);
 	assert.equal(b19[1]?.accRank?.scope, "all");
@@ -333,7 +331,6 @@ test("rank scope picks the populations: band asks with the RKS band, both draws 
 		],
 	);
 	assert.equal(both[0]?.accRank?.scope, "all");
-	// Only the band answered for B: its one line is the band's
 	assert.deepEqual(
 		both[1]?.accRanks?.map((b) => b.scope),
 		["band"],
@@ -377,7 +374,6 @@ test("the ±0.05 badge shows the place by default, or only the share when chosen
 	);
 	assert.equal(share[0]?.accRank?.show, "percent");
 	assert.equal(share[0]?.accAvg, "±0.05 Top 3.0%");
-	// The all-records badge keeps both
 	assert.equal(place[0]?.accRanks?.[0]?.show, undefined);
 });
 
@@ -400,7 +396,6 @@ test("a lookup past the render budget keeps the rows already in memory and marks
 							partial: false,
 						});
 				}),
-			// A chunk that already landed (or an earlier render) answered this one
 			peekRankRows: (queries) => ({
 				rows: new Map([[rankKey(queries[1]!), { better: 3610, total: 70387 }]]),
 				partial: true,
@@ -414,7 +409,6 @@ test("a lookup past the render budget keeps the rows already in memory and marks
 	assert.equal(b19[1]?.accAvg, "#3,611 / 70,388 · Top 5.1%");
 	late?.();
 	await new Promise((r) => setTimeout(r, 5));
-	// The late answer fills caches only; the card being drawn is not touched
 	assert.equal(b19[0]?.accAvg, undefined);
 });
 
@@ -445,7 +439,6 @@ test("ranks past their 6 h drawn when the refresh is late are stale, not missing
 	];
 	const rows = (queries: { songId: string; rank: string; acc: number }[]) =>
 		new Map(queries.map((q) => [rankKey(q), { better: 9, total: 99 }]));
-	// The lookup answers in time, but only with yesterday's rows
 	const answered = await attachB19AccAvg(
 		{ phi: [], b19_list: b19, com_rks: 15 },
 		{ avgType: "rank" },
@@ -460,7 +453,6 @@ test("ranks past their 6 h drawn when the refresh is late are stale, not missing
 	);
 	assert.deepEqual(answered, { partial: true, stale: true });
 	assert.equal(b19[1]?.accRank?.pos, "#10");
-	// Past the budget, memory still holds every row, all of them old
 	const late = await attachB19AccAvg(
 		{ phi: [], b19_list: b19.map((r) => ({ ...r })), com_rks: 15 },
 		{ avgType: "rank", budgetMs: 10 },
@@ -488,7 +480,6 @@ test("phib19 answering with no average for any row is said, not drawn as if peer
 	);
 	assert.deepEqual(res, { partial: true, empty: true });
 	assert.equal(b19[0]?.accAvg, undefined);
-	// One chart with a figure is a normal card: the others just have no peers
 	const some = rows();
 	const ok = await attachB19AccAvg(
 		{
@@ -543,4 +534,26 @@ test("every avg mode reports partial when its lookup fails", async () => {
 		assert.deepEqual(res, { partial: true, missing: true }, avgType);
 		assert.equal(b19[0]?.accAvg, undefined, avgType);
 	}
+});
+
+test("a full local leaderboard queue is not remembered as a failure, an upstream one is", async () => {
+	resetScoreAvgMemForTest();
+	let calls = 0;
+	const busy = memo("busyTest", async () => {
+		calls++;
+		throw new LeaderboardError("busy", "leaderboard queue full");
+	});
+	assert.equal(await busy({ a: 1 }), null);
+	assert.equal(await busy({ a: 1 }), null);
+	assert.equal(calls, 2, "busy asks again on the next render");
+
+	let downCalls = 0;
+	const down = memo("downTest", async () => {
+		downCalls++;
+		throw new LeaderboardError("upstream", "phib19 502");
+	});
+	assert.equal(await down({ a: 1 }), null);
+	assert.equal(await down({ a: 1 }), null);
+	assert.equal(downCalls, 1, "an upstream failure is cached briefly");
+	resetScoreAvgMemForTest();
 });

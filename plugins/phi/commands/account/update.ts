@@ -18,7 +18,8 @@ export default defineCommand({
 			got = {
 				rt,
 				save: await updateSave(rt, ctx.db, ctx.userId, {
-					global: !!options.global,
+					global:
+						typeof options.global === "boolean" ? options.global : undefined,
 				}),
 			};
 		} catch (err) {

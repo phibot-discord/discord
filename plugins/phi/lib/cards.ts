@@ -136,15 +136,6 @@ async function b30AnalysisFor(
 	};
 }
 
-/** attachB19AccAvg may report `{ partial: true }` when its lookup timed out */
-export function isPartialResult(value: unknown): boolean {
-	return (
-		value != null &&
-		typeof value === "object" &&
-		(value as { partial?: unknown }).partial === true
-	);
-}
-
 export async function b19Card(
 	rt: PhiRuntime,
 	save: Save,
@@ -208,12 +199,13 @@ export async function b19Card(
 			[
 				{
 					type: "custom",
-					value: (record: { score: number; id: string; rank: string }) =>
-						rt.fCompute.comJust1Good(
-							record.score,
-							rt.getInfo.ori_info[record.id]?.chart?.[record.rank]?.combo ||
-								1e9,
-						),
+					value: (record: { score: number; id: string; rank: string }) => {
+						const combo =
+							rt.getInfo.ori_info[record.id]?.chart?.[record.rank]?.combo;
+						return combo
+							? rt.fCompute.comJust1Good(record.score, combo)
+							: false;
+					},
 				},
 			],
 			false,
@@ -225,7 +217,7 @@ export async function b19Card(
 		modeLabel = t.ctMode;
 		if (ct.total > 0) chips.push(fill(t.ctCount, { n: ct.total }));
 	} else {
-		const b19 = await save.getB19(undefined, nnum, { avgType: "none" });
+		const b19 = save.getB19(nnum);
 		save_b19 = b19;
 		if (notes.allowApiUsage !== false) {
 			avgJob = external.track(
@@ -384,7 +376,7 @@ export async function infoCard(
 			loadHisb30Snaps(db, userId),
 			tokenP.then((t) => loadSaveHistory(rt, db, t ?? "")),
 		]);
-		const line = await rksLineFor(rt, history, snaps);
+		const line = await rksLineFor(history, snaps);
 		rks_history = line.rks_history;
 		rks_range = line.rks_range;
 		rks_date = line.rks_date;

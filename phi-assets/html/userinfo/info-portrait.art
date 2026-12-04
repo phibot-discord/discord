@@ -94,9 +94,9 @@
 					<div class="ib-plot-row">
 						<div class="ib-plot" style="width:{{tr.chart.w}}px;height:{{tr.chart.h}}px;">
 							<svg width="{{tr.chart.w}}" height="{{tr.chart.h}}" viewBox="0 0 {{tr.chart.w}} {{tr.chart.h}}" xmlns="http://www.w3.org/2000/svg">
-								<defs><linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6fd6e8" stop-opacity="0.32"/><stop offset="1" stop-color="#6fd6e8" stop-opacity="0"/></linearGradient></defs>
+								<defs><linearGradient id="fill-tr-{{$index}}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6fd6e8" stop-opacity="0.32"/><stop offset="1" stop-color="#6fd6e8" stop-opacity="0"/></linearGradient></defs>
 								{{each tr.chart.grid y}}<line x1="0" x2="{{tr.chart.w}}" y1="{{y}}" y2="{{y}}" stroke="#ffffff" stroke-opacity="0.08" stroke-width="1"/>{{/each}}
-								<path d="{{tr.chart.area}}" fill="url(#fill)"/>
+								<path d="{{tr.chart.area}}" fill="url(#fill-tr-{{$index}})"/>
 								<path d="{{tr.chart.line}}" fill="none" stroke="#6fd6e8" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 								<circle cx="{{tr.chart.last.x}}" cy="{{tr.chart.last.y}}" r="6" fill="#6fd6e8"/>
 							</svg>
@@ -121,9 +121,9 @@
 					<div class="ib-plot-row">
 						<div class="ib-plot" style="width:{{iv.charts.acc.w}}px;height:{{iv.charts.acc.h}}px;">
 							<svg width="{{iv.charts.acc.w}}" height="{{iv.charts.acc.h}}" viewBox="0 0 {{iv.charts.acc.w}} {{iv.charts.acc.h}}" xmlns="http://www.w3.org/2000/svg">
-								<defs><linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f2c45a" stop-opacity="0.28"/><stop offset="1" stop-color="#f2c45a" stop-opacity="0"/></linearGradient></defs>
+								<defs><linearGradient id="fill-acc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f2c45a" stop-opacity="0.28"/><stop offset="1" stop-color="#f2c45a" stop-opacity="0"/></linearGradient></defs>
 								{{each iv.charts.acc.grid y}}<line x1="0" x2="{{iv.charts.acc.w}}" y1="{{y}}" y2="{{y}}" stroke="#ffffff" stroke-opacity="0.08" stroke-width="1"/>{{/each}}
-								<path d="{{iv.charts.acc.area}}" fill="url(#fill)"/>
+								<path d="{{iv.charts.acc.area}}" fill="url(#fill-acc)"/>
 								<path d="{{iv.charts.acc.line}}" fill="none" stroke="#f2c45a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 								{{each iv.charts.acc.dots d}}<circle cx="{{d.x}}" cy="{{d.y}}" r="4.5" fill="#0b1018" stroke="#f2c45a" stroke-width="2.5"/>{{/each}}
 							</svg>

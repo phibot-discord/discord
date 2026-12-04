@@ -96,7 +96,7 @@ function entryOf(
 /** In-game rule: the three best AP charts plus the best 27 of all, over 30 */
 function slotsOf(entries: Iterable<Entry>) {
 	const sorted = [...entries].sort(
-		(a, b) => b.rks - a.rks || (a.key < b.key ? -1 : 1),
+		(a, b) => b.rks - a.rks || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
 	);
 	const phi = sorted.filter((e) => e.acc >= 100).slice(0, PHI_SLOTS);
 	const best = sorted.slice(0, BEST_SLOTS);
@@ -153,7 +153,8 @@ export function simulate(
 			continue;
 		}
 		chart.newRks = chartRks(simAcc, difficulty);
-		if (had && simAcc <= had.acc) {
+		const prev = merged.get(key);
+		if (prev && simAcc <= prev.acc) {
 			chart.status = "no_gain";
 			continue;
 		}
