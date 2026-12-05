@@ -173,7 +173,8 @@ function restRemote(cfg: KvConfig): RemoteKv {
 		listRaw: async (prefix) => {
 			const names: string[] = [];
 			let cursor = "";
-			for (;;) {
+			const seenCursors = new Set<string>();
+			for (let page = 0; page < 1_000; page++) {
 				const params = new URLSearchParams({ limit: "1000" });
 				if (prefix) params.set("prefix", prefix);
 				if (cursor) params.set("cursor", cursor);
@@ -187,7 +188,8 @@ function restRemote(cfg: KvConfig): RemoteKv {
 				if (!body.success) throw new Error("KV LIST failed");
 				for (const item of body.result || []) names.push(item.name);
 				const next = body.result_info?.cursor;
-				if (!next) break;
+				if (!next || seenCursors.has(next)) break;
+				seenCursors.add(next);
 				cursor = next;
 			}
 			return names;
@@ -267,6 +269,7 @@ export async function connectKv(
 export function createKv(remote: RemoteKv): KvBundle & { label: string } {
 	const overlay = new Map<string, OverlayEntry>();
 	const knownMissing = new Map<string, number>();
+	const writeGen = new Map<string, number>();
 	const writeTail = new Map<string, Promise<unknown>>();
 	const readInflight = new Map<string, Promise<Envelope | undefined>>();
 	const deletedMidRead = new Set<string>();
@@ -296,6 +299,10 @@ export function createKv(remote: RemoteKv): KvBundle & { label: string } {
 		evictOldest(overlay, OVERLAY_MAX);
 	};
 	const rememberWrite = (key: string, env: Envelope) => {
+		const gen = (writeGen.get(key) ?? 0) + 1;
+		writeGen.delete(key);
+		writeGen.set(key, gen);
+		evictOldest(writeGen, OVERLAY_MAX * 2);
 		remember(key, env, true);
 		clearMiss(key);
 	};
@@ -376,8 +383,9 @@ export function createKv(remote: RemoteKv): KvBundle & { label: string } {
 			if (overlayFresh(key, local, Date.now())) return local.env;
 			forget(key);
 		}
+		const gen = writeGen.get(key) ?? 0;
 		const env = await getRemote(key);
-		if (!env) markMiss(key);
+		if (!env && (writeGen.get(key) ?? 0) === gen) markMiss(key);
 		return env;
 	};
 
@@ -396,13 +404,8 @@ export function createKv(remote: RemoteKv): KvBundle & { label: string } {
 				const existing = await read(key);
 				if (existing) return null;
 			}
+			await putRemote(key, env, { background: options?.background });
 			rememberWrite(key, env);
-			try {
-				await putRemote(key, env, { background: options?.background });
-			} catch (err) {
-				forget(key);
-				throw err;
-			}
 			return "OK";
 		});
 	};
@@ -417,9 +420,9 @@ export function createKv(remote: RemoteKv): KvBundle & { label: string } {
 		let n = 0;
 		for (const key of flat) {
 			if (readInflight.has(key)) deletedMidRead.add(key);
+			await enqueue(key, () => delRemote(key));
 			forget(key);
 			markMiss(key);
-			await enqueue(key, () => delRemote(key));
 			n += 1;
 		}
 		return n;
@@ -432,8 +435,8 @@ export function createKv(remote: RemoteKv): KvBundle & { label: string } {
 		const names = new Set<string>(listed.filter((name) => re.test(name)));
 		const now = Date.now();
 		for (const [key, entry] of overlay) {
-			if (!alive(entry.env, now)) {
-				forget(key);
+			if (!overlayFresh(key, entry, now)) {
+				if (!alive(entry.env, now)) forget(key);
 				continue;
 			}
 			if (re.test(key)) names.add(key);
@@ -456,30 +459,23 @@ export function createKv(remote: RemoteKv): KvBundle & { label: string } {
 			if (options.blocking !== false) {
 				return enqueue(key, async () => {
 					const next = bump(await read(key));
+					await putRemote(key, next);
 					rememberWrite(key, next);
-					try {
-						await putRemote(key, next);
-					} catch (err) {
-						forget(key);
-						throw err;
-					}
 					return Number(next.d);
 				});
 			}
 			const now = Date.now();
-			let local = overlay.get(key);
-			if (!local || !overlayFresh(key, local, now)) {
-				await read(key);
-				local = overlay.get(key);
-			}
-			const next = bump(local && alive(local.env, now) ? local.env : undefined);
+			const local = overlay.get(key);
+			const base =
+				local && overlayFresh(key, local, now) ? local.env : await read(key);
+			const next = bump(base && alive(base, now) ? base : undefined);
 			rememberWrite(key, next);
 			runInBackground(
 				enqueue(key, async () => {
 					try {
 						await putRemote(key, next, { background: true });
 					} catch (err) {
-						forget(key);
+						if (overlay.get(key)?.env === next) forget(key);
 						throw err;
 					}
 				}),

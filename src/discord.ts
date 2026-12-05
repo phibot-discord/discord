@@ -3,6 +3,7 @@ import {
 	existsSync,
 	openSync,
 	readFileSync,
+	statSync,
 	unlinkSync,
 	writeSync,
 } from "node:fs";
@@ -256,8 +257,9 @@ function allowed(perm: Permission | undefined, isAdmin: boolean) {
 }
 
 async function showModalOn(i: ChatInputCommandInteraction, spec: ModalSpec) {
+	const modalId = `${spec.customId}:${i.id}`.slice(0, 100);
 	const modal = new ModalBuilder()
-		.setCustomId(spec.customId.slice(0, 100))
+		.setCustomId(modalId)
 		.setTitle(spec.title.slice(0, 45));
 	for (const field of spec.fields.slice(0, 5)) {
 		const input = new TextInputBuilder()
@@ -286,7 +288,7 @@ async function showModalOn(i: ChatInputCommandInteraction, spec: ModalSpec) {
 	try {
 		const submitted = await i.awaitModalSubmit({
 			time: 14 * 60 * 1000,
-			filter: (x) => x.customId === spec.customId && x.user.id === i.user.id,
+			filter: (x) => x.customId === modalId && x.user.id === i.user.id,
 		});
 		const out: Record<string, string> = {};
 		for (const field of spec.fields) {
@@ -308,9 +310,11 @@ async function kvGetFast(
 	ms = 800,
 ): Promise<string | undefined> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	const pending = db.get(key);
+	pending.catch(() => undefined);
 	try {
 		return await Promise.race([
-			db.get(key),
+			pending,
 			new Promise<undefined>((resolve) => {
 				timer = setTimeout(() => resolve(undefined), ms);
 			}),
@@ -379,7 +383,7 @@ function wantsModal(cmd: LoadedCommand, opts: Record<string, unknown>) {
 function replyBody(payload: ReplyPayload | string): InteractionReplyOptions {
 	const p: ReplyPayload =
 		typeof payload === "string" ? { content: payload } : payload;
-	const body: InteractionReplyOptions = {};
+	const body: InteractionReplyOptions = { allowedMentions: { parse: [] } };
 	if (p.content !== undefined) body.content = p.content;
 	if (p.files?.length) {
 		body.files = p.files.map(
@@ -391,6 +395,18 @@ function replyBody(payload: ReplyPayload | string): InteractionReplyOptions {
 }
 
 const inFlight = new Set<string>();
+const localCd = new Map<string, number>();
+const LOCAL_CD_MAX = 4_000;
+
+function rememberLocalCd(userId: string, now: number) {
+	localCd.delete(userId);
+	localCd.set(userId, now);
+	while (localCd.size > LOCAL_CD_MAX) {
+		const oldest = localCd.keys().next().value;
+		if (oldest === undefined) break;
+		localCd.delete(oldest);
+	}
+}
 
 async function handleInteraction(host: Host, i: Interaction) {
 	if (inFlight.has(i.id)) return;
@@ -422,6 +438,9 @@ async function handleInteractionOnce(host: Host, i: Interaction) {
 	);
 
 	let publicDefer = false;
+	let target: RepliableInteraction | undefined = i.isRepliable()
+		? i
+		: undefined;
 	try {
 		if (i.isAutocomplete()) {
 			const cmd = findCommand(host.commands, i);
@@ -479,10 +498,11 @@ async function handleInteractionOnce(host: Host, i: Interaction) {
 		}
 
 		const opts = optionValues(i);
+		const modalFlow = wantsModal(cmd, opts);
 		let deferred = false;
 		let sent = false;
-		let target: RepliableInteraction = i;
-		if (!wantsModal(cmd, opts)) {
+		target = i;
+		if (!modalFlow) {
 			deferred = await ackDefer(i, cmd.ephemeral);
 			publicDefer = deferred && !cmd.ephemeral;
 			if (!deferred) {
@@ -492,24 +512,48 @@ async function handleInteractionOnce(host: Host, i: Interaction) {
 		}
 
 		if (!isOwner) {
-			const cd = Number((await kvGetFast(host.app.db, "bot:cooldown")) || "0");
+			const cdBudget = modalFlow ? 250 : 800;
+			const cd = Number(
+				(await kvGetFast(host.app.db, "bot:cooldown", cdBudget)) || "0",
+			);
 			if (cd > 0) {
-				const last = Number(
-					(await kvGetFast(host.app.db, `bot:cd:${i.user.id}`)) || "0",
-				);
-				const wait = last + cd * 1000 - Date.now();
+				const cdMs = cd * 1000;
+				const now = Date.now();
+				const localLast = localCd.get(i.user.id) ?? 0;
+				let wait = localLast + cdMs - now;
+				if (wait <= 0) {
+					const remoteLast = Number(
+						(await kvGetFast(host.app.db, `bot:cd:${i.user.id}`, cdBudget)) ||
+							"0",
+					);
+					wait = Math.max(localLast, remoteLast) + cdMs - Date.now();
+				}
 				if (wait > 0) {
 					const msg = `Cooldown: ${Math.ceil(wait / 1000)}s`;
 					if (deferred && publicDefer)
-						await replyPrivately(target, { content: msg });
-					else if (deferred) await target.editReply({ content: msg });
+						await replyPrivately(target, {
+							content: msg,
+							allowedMentions: { parse: [] },
+						});
+					else if (deferred)
+						await target.editReply({
+							content: msg,
+							allowedMentions: { parse: [] },
+						});
 					else if (!i.replied && !i.deferred)
-						await i.reply({ content: msg, flags: MessageFlags.Ephemeral });
+						await i.reply({
+							content: msg,
+							flags: MessageFlags.Ephemeral,
+							allowedMentions: { parse: [] },
+						});
 					return;
 				}
-				await host.app.db
-					.set(`bot:cd:${i.user.id}`, String(Date.now()), cd * 1000)
+				const stamp = Date.now();
+				rememberLocalCd(i.user.id, stamp);
+				const persist = host.app.db
+					.set(`bot:cd:${i.user.id}`, String(stamp), cdMs)
 					.catch(() => undefined);
+				if (!modalFlow) await persist;
 			}
 		}
 
@@ -521,11 +565,12 @@ async function handleInteractionOnce(host: Host, i: Interaction) {
 			isOwner,
 			isAdmin,
 			defer: async (ephemeral) => {
-				if (deferred || sent || target.deferred || target.replied) {
+				const active = target ?? i;
+				if (deferred || sent || active.deferred || active.replied) {
 					deferred = true;
 					return;
 				}
-				deferred = await ackDefer(target, ephemeral);
+				deferred = await ackDefer(active, ephemeral);
 				publicDefer = deferred && !ephemeral;
 			},
 			showModal: async (spec) => {
@@ -538,23 +583,24 @@ async function handleInteractionOnce(host: Host, i: Interaction) {
 				return result.values;
 			},
 			reply: async (payload) => {
+				const active = target ?? i;
 				const body = replyBody(payload);
 				try {
 					if (deferred && !sent) {
 						if (wantsPrivate(publicDefer, body)) {
-							await replyPrivately(target, body);
+							await replyPrivately(active, body);
 							publicDefer = false;
 						} else {
 							const { flags: _flags, ...rest } = body;
 							void _flags;
-							await target.editReply(rest);
+							await active.editReply(rest);
 						}
 						sent = true;
-					} else if (deferred || target.replied || target.deferred) {
-						await target.followUp(body);
+					} else if (deferred || active.replied || active.deferred) {
+						await active.followUp(body);
 						sent = true;
 					} else {
-						await target.reply(body);
+						await active.reply(body);
 						sent = true;
 					}
 				} catch (err) {
@@ -570,23 +616,41 @@ async function handleInteractionOnce(host: Host, i: Interaction) {
 		});
 		await cmd.execute(ctx, opts);
 		if (deferred && !sent) {
-			await target.editReply({ content: "Done." }).catch(() => {});
+			await (target ?? i)
+				.editReply({ content: "Done.", allowedMentions: { parse: [] } })
+				.catch(() => {});
 		}
 	} catch (err) {
 		logger.error("interaction error", discordErrText(err));
-		if (!i.isRepliable()) return;
+		if (!target) return;
 		const msg =
 			`Error: ${err instanceof Error ? err.message : String(err)}`.slice(
 				0,
 				1800,
 			);
 		try {
-			if (i.deferred && !i.replied && publicDefer)
-				await replyPrivately(i, { content: msg });
-			else if (i.deferred && !i.replied) await i.editReply({ content: msg });
-			else if (i.replied || i.deferred)
-				await i.followUp({ content: msg, flags: MessageFlags.Ephemeral });
-			else await i.reply({ content: msg, flags: MessageFlags.Ephemeral });
+			if (target.deferred && !target.replied && publicDefer)
+				await replyPrivately(target, {
+					content: msg,
+					allowedMentions: { parse: [] },
+				});
+			else if (target.deferred && !target.replied)
+				await target.editReply({
+					content: msg,
+					allowedMentions: { parse: [] },
+				});
+			else if (target.replied || target.deferred)
+				await target.followUp({
+					content: msg,
+					flags: MessageFlags.Ephemeral,
+					allowedMentions: { parse: [] },
+				});
+			else
+				await target.reply({
+					content: msg,
+					flags: MessageFlags.Ephemeral,
+					allowedMentions: { parse: [] },
+				});
 		} catch {
 			/* already closed */
 		}
@@ -616,12 +680,13 @@ async function routeSlashToGateway(rest: REST) {
 }
 
 function pidAlive(pid: number) {
-	if (!pid || pid === process.pid) return false;
+	if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
 	try {
 		process.kill(pid, 0);
 		return true;
-	} catch {
-		return false;
+	} catch (err) {
+		const code = (err as NodeJS.ErrnoException | undefined)?.code;
+		return code === "EPERM";
 	}
 }
 
@@ -638,8 +703,23 @@ function acquireGatewayLock(
 	const file = lockPath(clientId, key);
 	const stealStale = () => {
 		if (!existsSync(file)) return;
-		const old = Number(readFileSync(file, "utf8").trim());
-		if (!pidAlive(old)) {
+		let raw = "";
+		try {
+			raw = readFileSync(file, "utf8").trim();
+		} catch {
+			return;
+		}
+		const old = Number(raw);
+		const dead = Number.isInteger(old) && old > 0 && !pidAlive(old);
+		let emptyAndOld = false;
+		if (!raw) {
+			try {
+				emptyAndOld = Date.now() - statSync(file).mtimeMs > 5_000;
+			} catch {
+				emptyAndOld = false;
+			}
+		}
+		if (dead || emptyAndOld) {
 			try {
 				unlinkSync(file);
 			} catch {
@@ -800,6 +880,7 @@ export async function startDiscord(host: Host) {
 	const client = new Client({
 		...clientShardOptions(shards),
 		intents: [GatewayIntentBits.Guilds],
+		allowedMentions: { parse: [] },
 		rest: { agent },
 	});
 
@@ -819,6 +900,9 @@ export async function startDiscord(host: Host) {
 			);
 	};
 	client.once("clientReady", onReady);
+	client.on("error", (err) => {
+		logger.error("client", err);
+	});
 	client.on("shardError", (error, id) => {
 		logger.error(`shard ${id}`, error);
 	});

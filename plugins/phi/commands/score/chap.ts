@@ -8,7 +8,7 @@ function fold(s: string) {
 }
 
 function matchChapter(query: string, nicks: Record<string, string[]>): string {
-	const q = fold(query);
+	const q = fold(query).slice(0, 128);
 	if (!q) return query;
 	let best = 0.85;
 	let hit = query;

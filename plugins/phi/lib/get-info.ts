@@ -66,6 +66,8 @@ export function withDotZero(id: string) {
 	return id.endsWith(".0") ? id : `${id}.0`;
 }
 
+const UNSAFE_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 /** Chapter → aliases. A malformed or empty file must not take the song catalog down with it */
 function readChapList(file: string): Record<string, string[]> {
 	let raw: unknown;
@@ -80,7 +82,7 @@ function readChapList(file: string): Record<string, string[]> {
 	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
 	const out: Record<string, string[]> = {};
 	for (const [chap, aliases] of Object.entries(raw)) {
-		if (!Array.isArray(aliases)) continue;
+		if (UNSAFE_OBJECT_KEYS.has(chap) || !Array.isArray(aliases)) continue;
 		out[chap] = aliases
 			.filter((a) => a != null)
 			.map((a) => String(a).trim())
@@ -116,29 +118,25 @@ class GetInfo {
 	originalIll = "";
 
 	async init(resources: string) {
-		this.resources = resources;
-		this.originalIll = illDir();
+		const originalIll = illDir();
 		const infoPath = join(resources, "info");
 
-		this.tips = [];
-		this.ori_info = {};
-		this.sp_info = {};
-		this.songsid = {};
-		this.idssong = {};
-		this.illlist = [];
-		this.illSet = new Set();
-		this.idList = [];
-		this.chapNick = {};
-		this.chapList = {};
-		this.MAX_DIFFICULTY = 0;
-		this.totals = undefined;
+		const ori_info: Record<string, SongInfo> = {};
+		const sp_info: Record<string, SongInfo> = {};
+		const songsid: Record<string, string> = {};
+		const idssong: Record<string, string> = {};
+		const illlist: string[] = [];
+		const illSet = new Set<string>();
+		const idList: string[] = [];
+		const chapNick: Record<string, string[]> = {};
+		let maxDifficulty = 0;
 
-		this.avatarid = readText(join(infoPath, "avatar.txt"))
+		const avatarid = readText(join(infoPath, "avatar.txt"))
 			.split("\n")
 			.map((s) => s.trim())
 			.filter(Boolean);
-		this.avatarSet = new Set(this.avatarid);
-		this.tips = readText(join(infoPath, "tips.txt"))
+		const avatarSet = new Set(avatarid);
+		const tips = readText(join(infoPath, "tips.txt"))
 			.split("\n")
 			.map((s) => s.trim())
 			.filter(Boolean);
@@ -148,6 +146,7 @@ class GetInfo {
 			{},
 		);
 		for (const [raw, data] of Object.entries(spJson)) {
+			if (UNSAFE_OBJECT_KEYS.has(raw)) continue;
 			const id = withDotZero(raw);
 			const song: SongInfo = {
 				...data,
@@ -156,12 +155,13 @@ class GetInfo {
 				song: data.song || raw,
 				chart: data.chart || {},
 			};
-			this.sp_info[id] = song;
-			this.idssong[raw] = id;
-			if (song.song) this.idssong[song.song] = id;
+			sp_info[id] = song;
+			idssong[raw] = id;
+			if (song.song && !UNSAFE_OBJECT_KEYS.has(song.song))
+				idssong[song.song] = id;
 			if (song.illustration) {
-				this.illlist.push(id);
-				this.illSet.add(id);
+				illlist.push(id);
+				illSet.add(id);
 			}
 		}
 
@@ -173,14 +173,21 @@ class GetInfo {
 
 		for (const row of csvInfo) {
 			const idWithout0 = row.id;
+			if (!idWithout0 || UNSAFE_OBJECT_KEYS.has(idWithout0)) continue;
 			const id = withDotZero(idWithout0);
 			if (idWithout0 === "AnotherMe.DAAN") row.song = "Another Me (KALPA)";
 			if (idWithout0 === "AnotherMe.NeutralMoon")
 				row.song = "Another Me (Rising Sun Traxx)";
-			this.songsid[id] = row.song;
-			this.idssong[row.song] = id;
-			this.ori_info[id] = {
-				...(jsonInfo[idWithout0] || { chapter: "", bpm: "", length: "" }),
+			songsid[id] = row.song;
+			if (row.song && !UNSAFE_OBJECT_KEYS.has(row.song)) idssong[row.song] = id;
+			const extra = Object.hasOwn(jsonInfo, idWithout0)
+				? jsonInfo[idWithout0]
+				: undefined;
+			const rowNotes = Object.hasOwn(notesInfo, idWithout0)
+				? notesInfo[idWithout0]
+				: undefined;
+			ori_info[id] = {
+				...(extra || { chapter: "", bpm: "", length: "" }),
 				id,
 				song: row.song,
 				composer: row.composer,
@@ -189,7 +196,7 @@ class GetInfo {
 			};
 			for (const level of LEVEL) {
 				if (!row[level]) continue;
-				const notes = notesInfo[idWithout0]?.[level];
+				const notes = rowNotes?.[level];
 				const combo = notes
 					? notes.t[0] + notes.t[1] + notes.t[2] + notes.t[3]
 					: undefined;
@@ -205,27 +212,45 @@ class GetInfo {
 					combo,
 					maxTime: notes?.m,
 				};
-				this.ori_info[id]!.chart[level] = chart;
-				this.MAX_DIFFICULTY = Math.max(this.MAX_DIFFICULTY, chart.difficulty);
+				ori_info[id]!.chart[level] = chart;
+				maxDifficulty = Math.max(maxDifficulty, chart.difficulty);
 			}
-			if (jsonInfo[idWithout0]?.chart) {
-				this.ori_info[id]!.chart = {
-					...this.ori_info[id]!.chart,
-					...jsonInfo[idWithout0]!.chart,
+			if (extra?.chart) {
+				ori_info[id]!.chart = {
+					...ori_info[id]!.chart,
+					...extra.chart,
 				};
 			}
-			this.illlist.push(id);
-			this.illSet.add(id);
-			this.idList.push(id);
+			illlist.push(id);
+			illSet.add(id);
+			idList.push(id);
 		}
 
-		this.chapList = readChapList(join(infoPath, "chaplist.yaml"));
-		for (const [chap, aliases] of Object.entries(this.chapList)) {
+		const chapList = readChapList(join(infoPath, "chaplist.yaml"));
+		for (const [chap, aliases] of Object.entries(chapList)) {
 			for (const alias of aliases) {
-				this.chapNick[alias] ||= [];
-				this.chapNick[alias]!.push(chap);
+				if (UNSAFE_OBJECT_KEYS.has(alias)) continue;
+				chapNick[alias] ||= [];
+				chapNick[alias]!.push(chap);
 			}
 		}
+
+		this.resources = resources;
+		this.originalIll = originalIll;
+		this.tips = tips;
+		this.avatarid = avatarid;
+		this.avatarSet = avatarSet;
+		this.ori_info = ori_info;
+		this.sp_info = sp_info;
+		this.songsid = songsid;
+		this.idssong = idssong;
+		this.illlist = illlist;
+		this.illSet = illSet;
+		this.idList = idList;
+		this.chapList = chapList;
+		this.chapNick = chapNick;
+		this.MAX_DIFFICULTY = maxDifficulty;
+		this.totals = undefined;
 
 		bindBackground((name) => this.getBackground(name) || "");
 		logger.ok(
@@ -235,11 +260,16 @@ class GetInfo {
 
 	/** Stored row without copying; callers must not mutate it */
 	raw(id: string): SongInfo | undefined {
+		const withZero = withDotZero(id);
 		return (
-			this.ori_info[id] ||
-			this.sp_info[id] ||
-			this.ori_info[withDotZero(id)] ||
-			this.sp_info[withDotZero(id)]
+			(Object.hasOwn(this.ori_info, id) ? this.ori_info[id] : undefined) ||
+			(Object.hasOwn(this.sp_info, id) ? this.sp_info[id] : undefined) ||
+			(Object.hasOwn(this.ori_info, withZero)
+				? this.ori_info[withZero]
+				: undefined) ||
+			(Object.hasOwn(this.sp_info, withZero)
+				? this.sp_info[withZero]
+				: undefined)
 		);
 	}
 
@@ -282,7 +312,8 @@ class GetInfo {
 		level?: string,
 	): string {
 		const key = withDotZero(id);
-		const sp = !this.ori_info[key] && Boolean(this.sp_info[key]);
+		const sp =
+			!Object.hasOwn(this.ori_info, key) && Object.hasOwn(this.sp_info, key);
 		const own =
 			level && !sp && this.illLevels.get(key)?.has(level) ? level : undefined;
 		return songIllPath(this.originalIll, id, kind, sp, own);
@@ -300,15 +331,19 @@ class GetInfo {
 				: !this.avatarid.includes(id)
 		)
 			return "Introduction";
-		return AVATAR_FILE[id] ?? id;
+		return Object.hasOwn(AVATAR_FILE, id) ? AVATAR_FILE[id]! : id;
 	}
 
 	idgetsong(id: string) {
-		return this.songsid?.[id];
+		return this.songsid && Object.hasOwn(this.songsid, id)
+			? this.songsid[id]
+			: undefined;
 	}
 
 	SongGetId(song: string) {
-		return this.idssong?.[song];
+		return this.idssong && Object.hasOwn(this.idssong, song)
+			? this.idssong[song]
+			: undefined;
 	}
 
 	getBackground(saveBackground: string) {
@@ -333,7 +368,13 @@ class GetInfo {
 			default:
 				break;
 		}
-		return this.getill(this.SongGetId(name) || name);
+		const id = this.SongGetId(name);
+		if (id) return this.getill(id);
+		const key = withDotZero(name);
+		if (Object.hasOwn(this.ori_info, key) || Object.hasOwn(this.sp_info, key)) {
+			return this.getill(key);
+		}
+		return "";
 	}
 }
 

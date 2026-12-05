@@ -104,13 +104,14 @@ export async function fetchSaveFile(
 	for (let hop = 0; hop <= SAVE_MAX_REDIRECTS; hop++) {
 		const res = await tapFetch(
 			url,
-			{ redirect: "manual" },
+			{ redirect: "manual", blockPrivateIps: true },
 			tapRemainMs(started, TAPAPI_SAVE_TIMEOUT_MS),
 		);
 		const location = REDIRECT_STATUS.has(res.status)
 			? res.headers.get("location")
 			: null;
 		if (!location) return res;
+		await res.body?.cancel().catch(() => undefined);
 		url = allowedSaveUrl(nextHop(location, url), region);
 	}
 	throw new Error(SAVE_REDIRECTS_REFUSED);

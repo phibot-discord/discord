@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import {
+	isAllowedLocalAssetPath,
+	safeDecodeFileUrl,
+} from "../../../src/render/html.ts";
+import {
 	exists,
 	mkdirp,
 	readdir,
@@ -56,9 +60,8 @@ export function pruneBlurCache(
 
 function localFile(src: string): string | undefined {
 	if (!src || /^(https?:|data:|cid:)/i.test(src)) return undefined;
-	const file = src.startsWith("file://")
-		? decodeURIComponent(src.replace(/^file:\/\//, ""))
-		: src;
+	const file = src.startsWith("file://") ? safeDecodeFileUrl(src) : src;
+	if (!file || !isAllowedLocalAssetPath(file)) return undefined;
 	if (!exists(file)) return undefined;
 	return file;
 }

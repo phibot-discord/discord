@@ -1,4 +1,5 @@
 import {
+	lstatSync,
 	mkdirSync,
 	readdirSync,
 	renameSync,
@@ -6,7 +7,7 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { poolAll } from "./pool.ts";
 import type { R2Listed } from "./r2.ts";
 
@@ -45,9 +46,9 @@ function walk(dir: string, out: string[] = []): string[] {
 	}
 	for (const name of names) {
 		const path = join(dir, name);
-		let st: ReturnType<typeof statSync>;
+		let st: ReturnType<typeof lstatSync>;
 		try {
-			st = statSync(path);
+			st = lstatSync(path);
 		} catch {
 			continue;
 		}
@@ -67,11 +68,26 @@ function pruneEmptyDirs(dir: string, root: string) {
 	for (const name of names) {
 		const path = join(dir, name);
 		try {
-			if (statSync(path).isDirectory()) pruneEmptyDirs(path, root);
+			if (lstatSync(path).isDirectory()) pruneEmptyDirs(path, root);
 		} catch {}
 	}
 	if (dir !== root && readdirSync(dir).length === 0)
 		rmSync(dir, { recursive: true, force: true });
+}
+
+function safeMirrorPath(destRoot: string, rel: string): string | undefined {
+	const parts = rel.split("/");
+	if (
+		!parts.length ||
+		parts.some(
+			(p) =>
+				!p || p === "." || p === ".." || p.includes("\\") || p.includes("\0"),
+		)
+	)
+		return undefined;
+	const full = resolve(destRoot, ...parts);
+	if (!full.startsWith(destRoot + sep)) return undefined;
+	return full;
 }
 
 export async function mirrorJackets(
@@ -79,6 +95,7 @@ export async function mirrorJackets(
 	prefix: string,
 	deps: MirrorDeps,
 ): Promise<MirrorResult> {
+	const destRoot = resolve(dest);
 	const base = prefix.replace(/\/+$/, "");
 	const listed = (await deps.list(`${base}/`)).filter(
 		(o) => o.key.startsWith(`${base}/`) && !o.key.endsWith("/"),
@@ -87,22 +104,26 @@ export async function mirrorJackets(
 		throw new Error(
 			`R2 lists only ${listed.length} files under ${base}/, refusing to mirror`,
 		);
-	const wanted = new Map(
-		listed.map(
-			(o) =>
-				[join(dest, ...o.key.slice(base.length + 1).split("/")), o] as const,
-		),
-	);
+	const wanted = new Map<string, R2Listed>();
+	const skipped: string[] = [];
+	for (const o of listed) {
+		const full = safeMirrorPath(destRoot, o.key.slice(base.length + 1));
+		if (!full) {
+			skipped.push(o.key);
+			continue;
+		}
+		wanted.set(full, o);
+	}
 	const result: MirrorResult = {
 		listed: listed.length,
 		downloaded: 0,
 		kept: 0,
 		removed: 0,
-		failed: [],
+		failed: skipped,
 		bytes: 0,
 	};
-	rmSync(join(dest, ".git"), { recursive: true, force: true });
-	for (const file of walk(dest)) {
+	rmSync(join(destRoot, ".git"), { recursive: true, force: true });
+	for (const file of walk(destRoot)) {
 		if (!wanted.has(file)) {
 			rmSync(file, { force: true });
 			result.removed += 1;
@@ -122,15 +143,20 @@ export async function mirrorJackets(
 			result.failed.push(o.key);
 		} else {
 			mkdirSync(dirname(file), { recursive: true });
-			const part = `${file}.part`;
-			writeFileSync(part, body);
-			renameSync(part, file);
+			const part = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.part`;
+			try {
+				writeFileSync(part, body);
+				renameSync(part, file);
+			} catch (err) {
+				rmSync(part, { force: true });
+				throw err;
+			}
 			result.downloaded += 1;
 			result.bytes += body.byteLength;
 		}
 		done += 1;
 		deps.onProgress?.(done, todo.length);
 	});
-	pruneEmptyDirs(dest, dest);
+	pruneEmptyDirs(destRoot, destRoot);
 	return result;
 }

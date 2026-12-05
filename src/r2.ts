@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { evictOldest, evictToBudget } from "../plugins/phi/lib/lru.ts";
 import { cfFail, cfFetch } from "./cf-fetch.ts";
 import { logger } from "./logger.ts";
@@ -93,11 +94,9 @@ export function publicObjectUrl(
 	cfg = r2Config(),
 ): string | undefined {
 	if (!cfg.publicBase) return;
-	const path = key
-		.replace(/^\//, "")
-		.split("/")
-		.map(encodeURIComponent)
-		.join("/");
+	const parts = key.replace(/^\//, "").split("/");
+	if (parts.some((p) => p === "." || p === "..")) return;
+	const path = parts.map(encodeURIComponent).join("/");
 	return `${cfg.publicBase}/${path}`;
 }
 
@@ -163,13 +162,22 @@ function remember(key: string, buf: Buffer) {
 	);
 }
 
+const r2ErrorScope = new AsyncLocalStorage<{ hadError: boolean }>();
 let lastReadError: number | undefined;
 
+export function withR2ErrorScope<T>(fn: () => Promise<T>): Promise<T> {
+	return r2ErrorScope.run({ hadError: false }, fn);
+}
+
 function recordR2Error() {
-	lastReadError = performance.now();
+	const scope = r2ErrorScope.getStore();
+	if (scope) scope.hadError = true;
+	else lastReadError = performance.now();
 }
 
 export function r2ErrorSince(t: number): boolean {
+	const scope = r2ErrorScope.getStore();
+	if (scope) return scope.hadError;
 	return lastReadError !== undefined && lastReadError >= t;
 }
 
@@ -180,6 +188,7 @@ export function resetR2ErrorForTest() {
 async function readPublic(
 	cfg: R2Config,
 	key: string,
+	reportError = true,
 ): Promise<Buffer | false | undefined> {
 	const url = publicObjectUrl(key, cfg);
 	if (!url) return;
@@ -187,7 +196,7 @@ async function readPublic(
 	if (res.ok) return Buffer.from(await res.arrayBuffer());
 	await res.body?.cancel().catch(() => undefined);
 	if (res.status === 404) return false;
-	recordR2Error();
+	if (reportError) recordR2Error();
 	logger.warn(`r2 public ${res.status} ${key}`);
 	return undefined;
 }
@@ -214,12 +223,13 @@ const PUBLIC_RETRY_MS = 60_000;
 /** `false` = definitely absent (404), `undefined` = unknown/error */
 async function loadR2Object(key: string): Promise<Buffer | false | undefined> {
 	const cfg = r2Config();
+	const hasApiFallback = r2WriteReady(cfg);
 	if (cfg.publicBase && Date.now() >= publicBrokenUntil) {
 		try {
-			const pub = await readPublic(cfg, key);
+			const pub = await readPublic(cfg, key, !hasApiFallback);
 			if (Buffer.isBuffer(pub) || pub === false) return pub;
 		} catch (err) {
-			recordR2Error();
+			if (!hasApiFallback) recordR2Error();
 			if (Date.now() >= publicBrokenUntil) {
 				logger.warn(
 					`r2 public paused ${PUBLIC_RETRY_MS / 1000}s: ${err instanceof Error ? err.message : err}`,
@@ -369,7 +379,8 @@ export async function listR2Objects(
 	if (!r2WriteReady(cfg)) throw new Error("R2 write is not configured");
 	const out: R2Listed[] = [];
 	let cursor: string | undefined;
-	for (;;) {
+	const seen = new Set<string>();
+	for (let page = 0; page < 1_000; page++) {
 		const req = listRequest(cfg, prefix, cursor);
 		const res = await cfFetch(req.url, { headers: req.headers });
 		if (!res.ok) {
@@ -391,10 +402,17 @@ export async function listR2Objects(
 			});
 		}
 		const next = body.result_info?.cursor;
-		if (body.result_info?.is_truncated !== true || typeof next !== "string")
+		if (
+			body.result_info?.is_truncated !== true ||
+			typeof next !== "string" ||
+			!next ||
+			seen.has(next)
+		)
 			return out;
+		seen.add(next);
 		cursor = next;
 	}
+	return out;
 }
 
 /** Every key under `prefix`, through the API: the public domain cannot list */
@@ -410,19 +428,20 @@ export async function deleteR2Object(
 	cfg = r2Config(),
 ): Promise<void> {
 	if (!r2WriteReady(cfg)) throw new Error("R2 write is not configured");
-	const req = objectRequest(cfg, "DELETE", key);
+	const k = key.replace(/^\//, "");
+	const req = objectRequest(cfg, "DELETE", k);
 	const res = await cfFetch(req.url, {
 		method: "DELETE",
 		headers: req.headers,
 	});
 	await res.body?.cancel().catch(() => undefined);
 	if (!res.ok && res.status !== 404) {
-		throw new Error(`R2 DELETE ${key} failed: ${res.status}`);
+		throw new Error(`R2 DELETE ${k} failed: ${res.status}`);
 	}
-	const prev = mem.get(key);
+	const prev = mem.get(k);
 	if (prev) memBytes -= prev.byteLength;
-	mem.delete(key);
-	rememberMissing(key);
+	mem.delete(k);
+	rememberMissing(k);
 }
 
 /** One object through the API, uncached: for a private bucket. Undefined when it is absent or the read fails */

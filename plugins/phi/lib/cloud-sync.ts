@@ -42,6 +42,7 @@ export function cloudSyncFetch(
 			...(json ? { "Content-Type": "application/json" } : {}),
 		},
 		body: json ? JSON.stringify(init.body) : undefined,
+		redirect: "manual",
 		signal: AbortSignal.timeout(init.timeoutMs ?? 15_000),
 	});
 }

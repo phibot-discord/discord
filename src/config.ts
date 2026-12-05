@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 import { parse } from "yaml";
 import type { AppConfig } from "./sdk/index.ts";
 
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 function deepMerge<T extends Record<string, unknown>>(
 	base: T,
 	extra: Record<string, unknown> | undefined,
@@ -10,7 +12,8 @@ function deepMerge<T extends Record<string, unknown>>(
 	if (!extra) return base;
 	const out: Record<string, unknown> = { ...base };
 	for (const [k, v] of Object.entries(extra)) {
-		const cur = out[k];
+		if (UNSAFE_KEYS.has(k)) continue;
+		const cur = Object.hasOwn(out, k) ? out[k] : undefined;
 		if (
 			v &&
 			typeof v === "object" &&

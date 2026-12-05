@@ -1,6 +1,17 @@
-import { extname, isAbsolute, resolve } from "node:path";
+import { realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import {
+	basename,
+	dirname,
+	extname,
+	isAbsolute,
+	join,
+	resolve,
+	sep,
+} from "node:path";
 import { pathToFileURL } from "node:url";
 import { artFactories } from "../../plugins/phi/art-compiled.ts";
+import { assetsDir, illDir } from "../paths.ts";
 import { exists } from "../vfs.ts";
 import {
 	type ArtFactory,
@@ -44,13 +55,82 @@ const SRC_RE = /\b(?:src|href)=["']([^"']+)["']/gi;
 
 export type ImageAsset = { src: string; data: Buffer };
 
+const FOLD_CASE = process.platform === "darwin" || process.platform === "win32";
+
+function canonicalPath(p: string): string {
+	let head = resolve(/*turbopackIgnore: true*/ p);
+	const tail: string[] = [];
+	for (;;) {
+		try {
+			const real = join(
+				realpathSync.native(/*turbopackIgnore: true*/ head),
+				...tail,
+			);
+			return FOLD_CASE ? real.toLowerCase() : real;
+		} catch {
+			const parent = dirname(head);
+			if (parent === head) return FOLD_CASE ? head.toLowerCase() : head;
+			tail.unshift(basename(head));
+			head = parent;
+		}
+	}
+}
+
+function isUnderRoot(target: string, root: string): boolean {
+	const base = canonicalPath(root);
+	const prefix = base.endsWith(sep) ? base : `${base}${sep}`;
+	return target === base || target.startsWith(prefix);
+}
+
+function isPhiTempSubdir(target: string): boolean {
+	for (const tmp of [tmpdir(), "/tmp"]) {
+		const base = canonicalPath(tmp);
+		const prefix = base.endsWith(sep) ? base : `${base}${sep}`;
+		if (!target.startsWith(prefix)) continue;
+		const rest = target.slice(prefix.length);
+		const first = rest.split(sep)[0] ?? "";
+		if (first.startsWith("phi-")) return true;
+	}
+	return false;
+}
+
+export function isAllowedLocalAssetPath(
+	file: string,
+	baseDir?: string,
+): boolean {
+	if (!file || file.includes("\0")) return false;
+	if (file.startsWith("phi-css://")) return true;
+	const target = canonicalPath(file);
+	if (isPhiTempSubdir(target)) return true;
+	const roots = [
+		assetsDir(),
+		illDir(),
+		process.env.PHI_ILL_CACHE?.trim() || "/tmp/phi-web-ill",
+		process.env.PHI_INFO_CACHE?.trim() || "/tmp/phi-web-info",
+		"/tmp/phi-web-ill-blur",
+	];
+	if (baseDir && baseDir !== process.cwd()) roots.push(baseDir);
+	for (const root of roots) {
+		if (isUnderRoot(target, root)) return true;
+	}
+	return false;
+}
+
+export function safeDecodeFileUrl(spec: string): string | undefined {
+	try {
+		return decodeURIComponent(spec.replace(/^file:\/\//i, ""));
+	} catch {
+		return undefined;
+	}
+}
+
 function localFileFromSpec(spec: string, baseDir: string): string | undefined {
 	if (/^(data:|https?:|cid:|#|phi-css:)/i.test(spec)) return undefined;
-	let file = spec.startsWith("file://")
-		? decodeURIComponent(spec.replace(/^file:\/\//, ""))
-		: spec;
+	let file = spec.startsWith("file://") ? safeDecodeFileUrl(spec) : spec;
+	if (!file) return undefined;
 	if (!isAbsolute(file) && !file.startsWith("phi-css://"))
 		file = resolve(baseDir, file);
+	if (!isAllowedLocalAssetPath(file, baseDir)) return undefined;
 	return file;
 }
 
@@ -99,7 +179,9 @@ function imageFileFromSpec(spec: string, baseDir: string): string | undefined {
 export function readLocalImage(
 	file: string,
 	missing: Set<string>,
+	baseDir?: string,
 ): Buffer | undefined {
+	if (!isAllowedLocalAssetPath(file, baseDir)) return undefined;
 	try {
 		if (exists(file)) return readAssetCached(file);
 	} catch {}
@@ -131,7 +213,7 @@ export function rewriteLocalUrls(
 		const url = file.startsWith("phi-css://") ? file : pathToFileURL(file).href;
 		if (!isImage(file)) return exists(file) ? m.replace(spec, url) : m;
 		if (!seen.has(url)) {
-			const data = readLocalImage(file, missing);
+			const data = readLocalImage(file, missing, baseDir);
 			if (!data) return m;
 			seen.add(url);
 			images.push({ src: url, data });

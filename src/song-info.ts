@@ -2,6 +2,8 @@ import {
 	existsSync as fsExists,
 	mkdirSync,
 	readFileSync,
+	renameSync,
+	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -206,12 +208,20 @@ function readCacheMeta(cacheRoot: string): InfoSyncState | undefined {
 	}
 }
 
+function writeAtomic(dest: string, data: string | Buffer) {
+	const tmp = `${dest}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+	try {
+		writeFileSync(/*turbopackIgnore: true*/ tmp, data);
+		renameSync(/*turbopackIgnore: true*/ tmp, /*turbopackIgnore: true*/ dest);
+	} catch (err) {
+		rmSync(/*turbopackIgnore: true*/ tmp, { force: true });
+		throw err;
+	}
+}
+
 function writeCacheMeta(cacheRoot: string, meta: InfoSyncState) {
 	mkdirSync(/*turbopackIgnore: true*/ cacheRoot, { recursive: true });
-	writeFileSync(
-		/*turbopackIgnore: true*/ metaPath(cacheRoot),
-		JSON.stringify(meta),
-	);
+	writeAtomic(metaPath(cacheRoot), JSON.stringify(meta));
 }
 
 function mountInfoFile(assets: string, name: string, buf: Buffer) {
@@ -236,7 +246,7 @@ function mountCached(
 
 function persistFile(cacheRoot: string, name: string, buf: Buffer) {
 	mkdirSync(/*turbopackIgnore: true*/ cacheRoot, { recursive: true });
-	writeFileSync(/*turbopackIgnore: true*/ join(cacheRoot, name), buf);
+	writeAtomic(join(/*turbopackIgnore: true*/ cacheRoot, name), buf);
 }
 
 export async function hydrateSongInfo(

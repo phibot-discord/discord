@@ -2,6 +2,7 @@ import { dirname, isAbsolute, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { evictOldest } from "../../plugins/phi/lib/lru.ts";
 import { exists, readFile, stat } from "../vfs.ts";
+import { isAllowedLocalAssetPath, safeDecodeFileUrl } from "./html.ts";
 
 const flattenCache = new Map<string, { stamp: string; css: string }>();
 const FLATTEN_CACHE_MAX = 64;
@@ -12,6 +13,7 @@ const URL_RE = /url\((['"]?)([^'")]+)\1\)/gi;
 function flattenCss(
 	source: string,
 	fromFile: string,
+	baseDir?: string,
 	seen = new Set<string>(),
 ): string {
 	const abs = fromFile.startsWith("phi-css://") ? fromFile : resolve(fromFile);
@@ -20,13 +22,14 @@ function flattenCss(
 	let css = source;
 	css = css.replace(IMPORT_RE, (_m, spec: string) => {
 		const target = resolveCssPath(abs, spec.trim());
-		if (!exists(target)) return `/* missing import ${spec} */`;
-		return flattenCss(readFile(target, "utf8"), target, seen);
+		if (!isAllowedLocalAssetPath(target, baseDir) || !exists(target))
+			return `/* missing import ${spec} */`;
+		return flattenCss(readFile(target, "utf8"), target, baseDir, seen);
 	});
 	css = css.replace(URL_RE, (m, _q: string, url: string) => {
 		if (/^(data:|https?:|file:|phi-css:)/i.test(url)) return m;
 		const file = resolveCssPath(abs, url);
-		if (!exists(file)) return m;
+		if (!isAllowedLocalAssetPath(file, baseDir) || !exists(file)) return m;
 		if (file.startsWith("phi-css://")) return `url("${file}")`;
 		return `url("${pathToFileURL(file).href}")`;
 	});
@@ -75,13 +78,13 @@ export function collectRootVars(
 	return into;
 }
 
-function hrefToPath(href: string, htmlDir: string): string {
+function hrefToPath(href: string, htmlDir: string): string | undefined {
 	if (href.startsWith("phi-css://")) return href;
 	if (href.startsWith("file:")) {
 		try {
 			return fileURLToPath(href);
 		} catch {
-			return decodeURIComponent(href.replace(/^file:\/\//, ""));
+			return safeDecodeFileUrl(href);
 		}
 	}
 	if (isAbsolute(href)) return href;
@@ -99,14 +102,16 @@ export function collectStylesheets(
 			const href = /href=["']([^"']+)["']/i.exec(tag)?.[1];
 			if (!href) return "";
 			const path = hrefToPath(href, htmlDir);
-			if (exists(path)) sheets.push(flattenCssCached(path));
+			if (path && isAllowedLocalAssetPath(path, htmlDir) && exists(path)) {
+				sheets.push(flattenCssCached(path, htmlDir));
+			}
 			return "";
 		},
 	);
 	return { html: stripped, sheets };
 }
 
-function flattenCssCached(path: string): string {
+function flattenCssCached(path: string, baseDir?: string): string {
 	let stamp = "phi-css";
 	try {
 		const s = stat(path);
@@ -114,7 +119,7 @@ function flattenCssCached(path: string): string {
 	} catch {}
 	const hit = flattenCache.get(path);
 	if (hit && hit.stamp === stamp) return hit.css;
-	const css = flattenCss(readFile(path, "utf8"), path);
+	const css = flattenCss(readFile(path, "utf8"), path, baseDir);
 	flattenCache.delete(path);
 	flattenCache.set(path, { stamp, css });
 	evictOldest(flattenCache, FLATTEN_CACHE_MAX);

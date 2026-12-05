@@ -203,6 +203,7 @@ export function pruneToBudget(
 	maxBytes: number,
 	files: CacheFiles,
 	now = Date.now(),
+	keepRecentMs = KEEP_RECENT_MS,
 ): number | undefined {
 	const unsafe = refusal(dir, files);
 	if (unsafe) {
@@ -221,13 +222,31 @@ export function pruneToBudget(
 	}
 	let total = own.reduce((sum, item) => sum + item.size, 0);
 	own.sort((a, b) => a.at - b.at);
+	const recentSkipped: Listed[] = [];
 	for (const item of own) {
 		if (total <= maxBytes || deleted >= PRUNE_MAX_DELETES) break;
-		if (now - Math.max(item.at, usedAt.get(item.path) ?? 0) < KEEP_RECENT_MS)
+		if (now - Math.max(item.at, usedAt.get(item.path) ?? 0) < KEEP_RECENT_MS) {
+			if (keepRecentMs < KEEP_RECENT_MS) recentSkipped.push(item);
 			continue;
+		}
 		if (!removeIfUnchanged(item)) continue;
 		total -= item.size;
 		deleted += 1;
+	}
+	// Emergency ENOSPC fallback: if older files were not enough, evict recent files past keepRecentMs
+	if (keepRecentMs < KEEP_RECENT_MS && total > maxBytes) {
+		for (const item of recentSkipped) {
+			if (total <= maxBytes || deleted >= PRUNE_MAX_DELETES) break;
+			if (
+				keepRecentMs > 0 &&
+				now - Math.max(item.at, usedAt.get(item.path) ?? 0) < keepRecentMs
+			) {
+				continue;
+			}
+			if (!removeIfUnchanged(item)) continue;
+			total -= item.size;
+			deleted += 1;
+		}
 	}
 	return total;
 }

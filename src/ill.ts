@@ -1,9 +1,10 @@
 import { existsSync as fsExists } from "node:fs";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import {
 	type CacheFiles,
 	claimCacheRoot,
+	KEEP_RECENT_MS,
 	markFileUsed,
 	pruneToBudget,
 	retryAfterPrune,
@@ -17,7 +18,9 @@ const DEFAULT_CACHE_ROOT = "/tmp/phi-web-ill";
 const CACHE_ROOT = process.env.PHI_ILL_CACHE?.trim() || DEFAULT_CACHE_ROOT;
 const DEFAULT_ILL_CACHE_MB = 128;
 const ILL_PRUNE_GAP_MS = 30_000;
+const ILL_EMERGENCY_PRUNE_GAP_MS = 2_000;
 let prunedAt = 0;
+let emergencyPrunedAt = 0;
 
 export function illCacheBytes(raw: string | undefined): number {
 	const mb = Number(raw?.trim());
@@ -46,9 +49,21 @@ export function pruneIllCache(
 	now = Date.now(),
 	force = false,
 ): number | undefined | null {
-	if (!force && now - prunedAt < ILL_PRUNE_GAP_MS) return null;
+	if (!force) {
+		if (now - prunedAt < ILL_PRUNE_GAP_MS) return null;
+		prunedAt = now;
+		return pruneToBudget(
+			CACHE_ROOT,
+			maxBytes,
+			JACKET_FILES,
+			now,
+			KEEP_RECENT_MS,
+		);
+	}
+	if (now - emergencyPrunedAt < ILL_EMERGENCY_PRUNE_GAP_MS) return null;
+	emergencyPrunedAt = now;
 	prunedAt = now;
-	return pruneToBudget(CACHE_ROOT, maxBytes, JACKET_FILES, now);
+	return pruneToBudget(CACHE_ROOT, maxBytes, JACKET_FILES, now, 0);
 }
 
 function pruneNote(left: number | undefined | null): string {
@@ -63,6 +78,30 @@ function pngName(id: string): string {
 	return id.replace(/\.0$/, ".png");
 }
 
+function safePathSegment(segment: string): boolean {
+	if (
+		!segment ||
+		segment === "." ||
+		segment === ".." ||
+		segment.includes("/") ||
+		segment.includes("\\") ||
+		segment.includes("\0")
+	) {
+		return false;
+	}
+	for (let i = 0; i < segment.length; i++) {
+		const code = segment.charCodeAt(i);
+		if (code < 0x20 || code === 0x7f) return false;
+	}
+	return true;
+}
+
+function insideRoot(root: string, candidate: string): boolean {
+	const base = resolve(root);
+	const target = resolve(candidate);
+	return target.startsWith(base.endsWith(sep) ? base : `${base}${sep}`);
+}
+
 export function songIllPath(
 	originalIll: string,
 	id: string,
@@ -70,16 +109,23 @@ export function songIllPath(
 	sp = false,
 	level?: string,
 ): string {
+	if (!safePathSegment(id)) return "";
+	if (level !== undefined && !safePathSegment(level)) return "";
 	const png = pngName(id);
-	if (sp) return join(originalIll, "SP", png);
+	if (!safePathSegment(png)) return "";
 	const dir = kind === "blur" ? "illBlur" : kind === "low" ? "illLow" : "ill";
-	return level
-		? join(originalIll, dir, level, png)
-		: join(originalIll, dir, png);
+	const out = sp
+		? join(originalIll, "SP", png)
+		: level
+			? join(originalIll, dir, level, png)
+			: join(originalIll, dir, png);
+	return insideRoot(originalIll, out) ? out : "";
 }
 
 export function chapIllPath(originalIll: string, name: string): string {
-	return join(originalIll, "chap", `${name}.png`);
+	if (!safePathSegment(name)) return "";
+	const out = join(originalIll, "chap", `${name}.png`);
+	return insideRoot(originalIll, out) ? out : "";
 }
 
 function underIllTree(absPath: string): string | undefined {

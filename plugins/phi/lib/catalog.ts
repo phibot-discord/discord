@@ -118,7 +118,7 @@ export class Catalog {
 	}
 
 	fuzzy(mic: string, distance = 0.85): string[] {
-		const q = foldSearch(mic);
+		const q = foldSearch(mic).slice(0, 128);
 		if (!q) return [];
 		const scored: { id: string; dis: number }[] = [];
 		for (const [alias, ids] of this.songnick) {

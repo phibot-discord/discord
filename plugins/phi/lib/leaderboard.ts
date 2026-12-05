@@ -47,6 +47,8 @@ const HIST_BINS = 40;
 const HIST_STEPS = [0.05, 0.1, 0.25, 0.5, 1, 2.5];
 const QUANTILES = 200;
 
+const UNSAFE_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 const PATH_RANK = "/get/scoreList/allAccRank";
 const PATH_LIST = "/get/scoreList/songAccList";
 const PATH_APFC = "/get/scoreList/songApFcCount";
@@ -208,6 +210,7 @@ const phib19Post: Transport = async (path, body) => {
 		method: "POST",
 		body: JSON.stringify(body),
 		headers: chartTagHeaders(url),
+		redirect: "manual",
 		signal: AbortSignal.timeout(list ? LB_LIST_FETCH_MS : LB_FETCH_MS),
 		dispatcher: list ? listAgent : rankAgent,
 	});
@@ -261,7 +264,9 @@ function isBadId(id: string) {
 function catalogKnows(songId: string) {
 	// Before the catalog loads nothing is filtered; drop-and-retry still covers it
 	if (!getInfo.idList.length) return true;
-	return Boolean(getInfo.ori_info[songId]);
+	return (
+		Object.hasOwn(getInfo.ori_info, songId) && Boolean(getInfo.ori_info[songId])
+	);
 }
 
 function songKnown(id: string, deps: LbDeps) {
@@ -698,6 +703,7 @@ function blobRows(blob: unknown): RankBlob["rows"] {
 	if (typeof rows !== "object") return {};
 	const out: RankBlob["rows"] = {};
 	for (const [key, v] of Object.entries(rows)) {
+		if (UNSAFE_OBJECT_KEYS.has(key)) continue;
 		if (
 			Array.isArray(v) &&
 			v.length === 3 &&
@@ -713,7 +719,8 @@ function mergeBlobRows(...sources: RankBlob["rows"][]): RankBlob["rows"] {
 	const merged: RankBlob["rows"] = {};
 	for (const src of sources) {
 		for (const [key, v] of Object.entries(src)) {
-			const had = merged[key];
+			if (UNSAFE_OBJECT_KEYS.has(key)) continue;
+			const had = Object.hasOwn(merged, key) ? merged[key] : undefined;
 			if (!had || had[2] <= v[2]) merged[key] = v;
 		}
 	}
@@ -1144,6 +1151,7 @@ export async function within<T>(
 	work: Promise<T>,
 	ms: number,
 ): Promise<T | "late"> {
+	work.catch(() => undefined);
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const late = new Promise<"late">((resolve) => {
 		timer = setTimeout(() => resolve("late"), ms);

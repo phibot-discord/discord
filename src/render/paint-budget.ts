@@ -48,5 +48,5 @@ export function fitPaint(
 		return fits(top) ? exact(w, h, top) : fillCap(w, h, top);
 	}
 	if (fits(ratio)) return exact(w, h, ratio);
-	return { width: w, height: h, ratio: 1 };
+	return fits(1) ? { width: w, height: h, ratio: 1 } : fillCap(w, h, 1);
 }

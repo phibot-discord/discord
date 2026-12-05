@@ -1,5 +1,6 @@
 import { bindAndLeaveManual } from "../../../../src/manual.ts";
 import { defineCommand } from "../../../../src/sdk/index.ts";
+import { kvKey } from "../../lib/const.ts";
 import { bindViaQr } from "../../lib/qrbind.ts";
 import type { PhiRuntime } from "../../lib/runtime.ts";
 import { ALREADY_BOUND, getToken } from "../../lib/saves.ts";
@@ -29,15 +30,15 @@ export default defineCommand({
 		},
 	],
 	async execute(ctx, options) {
-		if (await isBanned(ctx, "bind")) return;
 		const rt = ctx.service<PhiRuntime>("phi.runtime");
-		if (await getToken(rt, ctx.userId)) {
-			await ctx.reply({ content: ALREADY_BOUND, ephemeral: true });
-			return;
-		}
 		const global = options.server === "gb";
 		const method = String(options.method || "qrcode");
 		if (method !== "token") {
+			if (await isBanned(ctx, "bind")) return;
+			if (await getToken(rt, ctx.userId)) {
+				await ctx.reply({ content: ALREADY_BOUND, ephemeral: true });
+				return;
+			}
 			try {
 				await bindViaQr(ctx, rt, global);
 			} catch (err) {
@@ -51,6 +52,42 @@ export default defineCommand({
 				});
 			}
 			return;
+		}
+
+		const gid = ctx.guildId || "dm";
+		let prechecked = false;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		try {
+			const job = Promise.all([
+				ctx.db.get(kvKey("ban", gid, "bind")),
+				ctx.db.get(kvKey("ban", gid, "全部")),
+				getToken(rt, ctx.userId),
+			]);
+			job.catch(() => undefined);
+			const pre = await Promise.race([
+				job,
+				new Promise<"late">((resolve) => {
+					timer = setTimeout(() => resolve("late"), 1_000);
+				}),
+			]);
+			if (pre !== "late") {
+				prechecked = true;
+				if (pre[0] || pre[1]) {
+					await ctx.reply({
+						content: "This feature is banned here.",
+						ephemeral: true,
+					});
+					return;
+				}
+				if (pre[2]) {
+					await ctx.reply({ content: ALREADY_BOUND, ephemeral: true });
+					return;
+				}
+			}
+		} catch {
+			prechecked = false;
+		} finally {
+			clearTimeout(timer);
 		}
 
 		const values = await ctx.showModal({
@@ -79,6 +116,13 @@ export default defineCommand({
 			return;
 		}
 		await ctx.defer(true);
+		if (!prechecked) {
+			if (await isBanned(ctx, "bind")) return;
+			if (await getToken(rt, ctx.userId)) {
+				await ctx.reply({ content: ALREADY_BOUND, ephemeral: true });
+				return;
+			}
+		}
 		try {
 			const save = await bindAndLeaveManual(
 				rt,

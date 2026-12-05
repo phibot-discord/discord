@@ -25,6 +25,12 @@ function qrSucceeded(
 }
 
 const qrInFlight = new Set<string>();
+const TERMINAL_QR_ERRORS = new Set([
+	"expired_token",
+	"access_denied",
+	"invalid_grant",
+	"authorization_declined",
+]);
 
 export async function bindViaQr(ctx: Context, rt: PhiRuntime, global: boolean) {
 	if (await getToken(rt, ctx.userId)) {
@@ -38,23 +44,25 @@ export async function bindViaQr(ctx: Context, rt: PhiRuntime, global: boolean) {
 		});
 		return;
 	}
-	const lockKey = kvKey("qrbind", ctx.userId);
-	const locked = ctx.db.setNx
-		? await ctx.db.setNx(lockKey, "1", 15 * 60 * 1000)
-		: true;
-	if (!locked) {
-		await ctx.reply({
-			content: "A QR bind is already running for you.",
-			ephemeral: true,
-		});
-		return;
-	}
 	qrInFlight.add(ctx.userId);
+	const lockKey = kvKey("qrbind", ctx.userId);
+	let lockAcquired = false;
 	try {
+		const locked = ctx.db.setNx
+			? await ctx.db.setNx(lockKey, "1", 15 * 60 * 1000)
+			: true;
+		if (!locked) {
+			await ctx.reply({
+				content: "A QR bind is already running for you.",
+				ephemeral: true,
+			});
+			return;
+		}
+		lockAcquired = true;
 		await bindViaQrOnce(ctx, rt, global);
 	} finally {
 		qrInFlight.delete(ctx.userId);
-		await ctx.db.del(lockKey).catch(() => undefined);
+		if (lockAcquired) await ctx.db.del(lockKey).catch(() => undefined);
 	}
 }
 
@@ -92,6 +100,7 @@ async function bindViaQrOnce(ctx: Context, rt: PhiRuntime, global: boolean) {
 		result = await rt.getQRcode.checkQRCodeResult(request, global);
 		if (qrSucceeded(result)) break;
 		const err = result?.data?.error;
+		if (err && TERMINAL_QR_ERRORS.has(err)) break;
 		if (!scannedHint && err === "authorization_waiting") {
 			scannedHint = true;
 			await ctx.reply({

@@ -27,7 +27,11 @@ import { heightInputs } from "../../../src/card-paint-plan.ts";
 import { prefetchIlls } from "../../../src/ill.ts";
 import type { KvStore } from "../../../src/kv.ts";
 import { logger } from "../../../src/logger.ts";
-import { r2ErrorSince, r2WriteReady } from "../../../src/r2.ts";
+import {
+	r2ErrorSince,
+	r2WriteReady,
+	withR2ErrorScope,
+} from "../../../src/r2.ts";
 import { withTimeout } from "../../../src/render-lock.ts";
 import {
 	type Context,
@@ -329,82 +333,84 @@ async function paintFreshCard(
 	prep: Prep,
 	durable: boolean,
 ): Promise<Painted | string> {
-	logger.info(`card cache miss ${prep.kind} ${RENDER_VERSION}`);
-	const store = prep.ctx.service<KvStore>("kv");
-	// The stored height arrives while the card data is built; a slow KV read never delays the paint
-	let height: number | undefined;
-	readCachedHeight(store, prep.heightId).then(
-		(h) => {
-			height = h;
-		},
-		() => undefined,
-	);
-	const built = await withTimeout(
-		buildCardData(prep),
-		DATA_TIMEOUT_MS,
-		`${prep.kind}-data`,
-	);
-	if (typeof built === "string") return built;
-	const partial = built.data.renderPartial === true;
-	const render = (
-		id: string,
-		heights: { heightKey?: string; height?: number },
-	) =>
-		withTimeout(
-			prep.ctx.render(id, built.data, {
-				encoding: POSTED_IMAGE,
-				...(durable ? { alternates: [CARD_DISPLAY] } : {}),
-				...heights,
-				signal: AbortSignal.timeout(RENDER_TIMEOUT_MS),
-				badge: isCloudSyncToken(prep.save.session),
-			}),
-			RENDER_TIMEOUT_MS,
-			id,
+	return withR2ErrorScope(async () => {
+		logger.info(`card cache miss ${prep.kind} ${RENDER_VERSION}`);
+		const store = prep.ctx.service<KvStore>("kv");
+		// The stored height arrives while the card data is built; a slow KV read never delays the paint
+		let height: number | undefined;
+		readCachedHeight(store, prep.heightId).then(
+			(h) => {
+				height = h;
+			},
+			() => undefined,
 		);
-	let img: RenderedImage;
-	let fellBack = false;
-	try {
-		img = await render(
-			built.templateId,
-			heightInputs(partial, prep.heightId, height),
+		const built = await withTimeout(
+			buildCardData(prep),
+			DATA_TIMEOUT_MS,
+			`${prep.kind}-data`,
 		);
-	} catch (err) {
-		// A broken alternative layout must not cost the user their card
-		if (built.templateId === built.classicTemplateId) throw err;
-		logger.error(
-			`render ${built.templateId} failed, using classic: ${err instanceof Error ? err.message : err}`,
+		if (typeof built === "string") return built;
+		const partial = built.data.renderPartial === true;
+		const render = (
+			id: string,
+			heights: { heightKey?: string; height?: number },
+		) =>
+			withTimeout(
+				prep.ctx.render(id, built.data, {
+					encoding: POSTED_IMAGE,
+					...(durable ? { alternates: [CARD_DISPLAY] } : {}),
+					...heights,
+					signal: AbortSignal.timeout(RENDER_TIMEOUT_MS),
+					badge: isCloudSyncToken(prep.save.session),
+				}),
+				RENDER_TIMEOUT_MS,
+				id,
+			);
+		let img: RenderedImage;
+		let fellBack = false;
+		try {
+			img = await render(
+				built.templateId,
+				heightInputs(partial, prep.heightId, height),
+			);
+		} catch (err) {
+			// A broken alternative layout must not cost the user their card
+			if (built.templateId === built.classicTemplateId) throw err;
+			logger.error(
+				`render ${built.templateId} failed, using classic: ${err instanceof Error ? err.message : err}`,
+			);
+			fellBack = true;
+			img = await render(
+				built.classicTemplateId,
+				heightInputs(partial, `${prep.heightId}:classic`, undefined),
+			);
+		}
+		const transient =
+			fellBack ||
+			partial ||
+			r2ErrorSince(prep.started) ||
+			img.missingImages !== undefined;
+		if (!transient) {
+			const webp = img.alternates?.[0]?.bytes;
+			await writeCachedPng({ store }, prep.key, img.bytes, {
+				durable,
+				slot: prep.slot,
+				display: webp && { ...prep.display, bytes: webp },
+			});
+			if (!height && img.height > 64)
+				await writeCachedHeight(store, prep.heightId, img.height);
+		}
+		logger.info(
+			`card ${prep.kind} painted in ${Math.round(performance.now() - prep.started)}ms`,
 		);
-		fellBack = true;
-		img = await render(
-			built.classicTemplateId,
-			heightInputs(partial, `${prep.heightId}:classic`, undefined),
-		);
-	}
-	const transient =
-		fellBack ||
-		partial ||
-		r2ErrorSince(prep.started) ||
-		img.missingImages !== undefined;
-	if (!transient) {
-		const webp = img.alternates?.[0]?.bytes;
-		await writeCachedPng({ store }, prep.key, img.bytes, {
-			durable,
-			slot: prep.slot,
-			display: webp && { ...prep.display, bytes: webp },
-		});
-		if (!height && img.height > 64)
-			await writeCachedHeight(store, prep.heightId, img.height);
-	}
-	logger.info(
-		`card ${prep.kind} painted in ${Math.round(performance.now() - prep.started)}ms`,
-	);
-	return {
-		bytes: img.bytes,
-		ext: img.ext,
-		partial,
-		fellBack,
-		data: built.data,
-	};
+		return {
+			bytes: img.bytes,
+			ext: img.ext,
+			partial,
+			fellBack,
+			data: built.data,
+		};
+	});
 }
 
 /** The card data per kind, as the WebUI builds it (src/server/cards.ts buildCardData) */

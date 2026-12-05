@@ -28,7 +28,12 @@ import {
 	stripUnsupportedCss,
 } from "./css.ts";
 import { PHI_FONT_FAMILIES } from "./fonts.ts";
-import { type ImageAsset, readLocalImage, rewriteLocalUrls } from "./html.ts";
+import {
+	type ImageAsset,
+	readLocalImage,
+	rewriteLocalUrls,
+	safeDecodeFileUrl,
+} from "./html.ts";
 import {
 	fitPaint,
 	type PaintQuality,
@@ -119,7 +124,11 @@ function withHtmlMs(img: RenderedImage, htmlMs: number): RenderedImage {
 	return { ...img, timings: { ...img.timings, htmlMs } };
 }
 
-function collectCssImages(css: string, missing: Set<string>): ImageAsset[] {
+function collectCssImages(
+	css: string,
+	missing: Set<string>,
+	baseDir?: string,
+): ImageAsset[] {
 	const out: ImageAsset[] = [];
 	const re = /url\("?(file:[^")]+|phi-css:[^")]+)"?\)/gi;
 	const seen = new Set<string>();
@@ -131,10 +140,12 @@ function collectCssImages(css: string, missing: Set<string>): ImageAsset[] {
 			continue;
 		}
 		seen.add(src);
-		const file = src.startsWith("file:")
-			? decodeURIComponent(src.replace(/^file:\/\//, ""))
-			: src;
-		const data = readLocalImage(file, missing);
+		const file = src.startsWith("file:") ? safeDecodeFileUrl(src) : src;
+		if (!file) {
+			m = re.exec(css);
+			continue;
+		}
+		const data = readLocalImage(file, missing, baseDir);
 		if (data) out.push({ src, data });
 		m = re.exec(css);
 	}
@@ -171,13 +182,13 @@ export type RenderHtmlOptions = {
 
 export class RenderEngine {
 	private renderer: Renderer | undefined;
+	private initPromise: Promise<Renderer> | undefined;
 	private fonts: FontEntry[] = [];
 	private fontQueue: FontEntry[] = [];
 	private fontsReady: Promise<Renderer> | undefined;
 
 	async init() {
-		this.renderer = new Renderer({ cacheMaxBytes: RENDERER_CACHE_BYTES });
-		logger.ok("takumi renderer");
+		await this.getRenderer();
 	}
 
 	registerFont(entry: FontEntry) {
@@ -185,10 +196,23 @@ export class RenderEngine {
 		this.fontQueue.push(entry);
 	}
 
-	private async getRenderer(): Promise<Renderer> {
-		if (!this.renderer) await this.init();
-		if (!this.renderer) throw new Error("takumi renderer not initialized");
-		return this.renderer;
+	private getRenderer(): Promise<Renderer> {
+		if (this.renderer) return Promise.resolve(this.renderer);
+		if (!this.initPromise) {
+			const job = Promise.resolve().then(() => {
+				const renderer = new Renderer({
+					cacheMaxBytes: RENDERER_CACHE_BYTES,
+				});
+				this.renderer = renderer;
+				logger.ok("takumi renderer");
+				return renderer;
+			});
+			this.initPromise = job;
+			job.catch(() => {
+				if (this.initPromise === job) this.initPromise = undefined;
+			});
+		}
+		return this.initPromise;
 	}
 
 	/** Registers queued fonts once per process; started at boot to overlap data loading */
@@ -271,7 +295,9 @@ export class RenderEngine {
 		].map((sheet) => transformSheet(ja ? preferJapaneseFonts(sheet) : sheet));
 		const tAssets = performance.now();
 		const missing = new Set(rewritten.missingImages);
-		const cssImages = sharedSheets.flatMap((s) => collectCssImages(s, missing));
+		const cssImages = sharedSheets.flatMap((s) =>
+			collectCssImages(s, missing, baseDir),
+		);
 		const missingImages = [...missing];
 		if (missingImages.length) {
 			const names = missingImages.slice(0, 5).map((f) => basename(f));
@@ -534,6 +560,7 @@ export class RenderEngine {
 
 	async close() {
 		this.renderer = undefined;
+		this.initPromise = undefined;
 		this.fontsReady = undefined;
 		this.fontQueue = [...this.fonts];
 	}

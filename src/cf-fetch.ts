@@ -176,6 +176,7 @@ export async function cfFetch(
 				method: init.method,
 				headers: init.headers,
 				body: init.body,
+				redirect: "manual",
 				signal: init.stream ? undefined : AbortSignal.timeout(timeoutMs),
 				dispatcher,
 			});

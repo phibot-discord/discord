@@ -41,10 +41,27 @@ let tokenGen = 0;
 
 // Bumped when an unbind deletes the blob, so a refresh or read in flight won't write or memo it back
 const saveDrops = new Map<string, number>();
+const dropSeq = new Map<string, number>();
 const SAVE_DROPS_MAX = 1_000;
 
 function saveDropGen(token: string): number {
 	return saveDrops.get(token) ?? 0;
+}
+
+function bumpSaveDrop(token: string): number {
+	const gen = saveDropGen(token) + 1;
+	saveDrops.delete(token);
+	saveDrops.set(token, gen);
+	evictOldest(saveDrops, SAVE_DROPS_MAX);
+	return gen;
+}
+
+function bumpDropSeq(token: string): number {
+	const seq = (dropSeq.get(token) ?? 0) + 1;
+	dropSeq.delete(token);
+	dropSeq.set(token, seq);
+	evictOldest(dropSeq, SAVE_DROPS_MAX);
+	return seq;
 }
 
 function rememberBlob(
@@ -74,6 +91,7 @@ export function resetSaveBlobMemForTest() {
 	blobMem.clear();
 	tokenMem.clear();
 	saveDrops.clear();
+	dropSeq.clear();
 }
 
 // A hint only: the TapTap region that answered last is tried first on refresh
@@ -137,31 +155,38 @@ export const NOT_BOUND =
 	"No account is bound. Use `/phi account qrcode` (or `/phi account bind`) first.";
 
 async function setToken(rt: PhiRuntime, userId: string, token: string) {
+	bumpDropSeq(token);
 	await rt.store.setSessionToken(userId, token);
 }
 
 // Another account sharing the save needs a refresh; score history is kept
 export async function clearUser(rt: PhiRuntime, userId: string) {
 	sessionRegion.delete(userId);
-	const token = await getToken(rt, userId);
-	await rt.store.clearLocalCredentials(userId);
+	const token = asSessionToken(await rt.store.getSessionToken(userId));
+	if (token) bumpSaveDrop(token);
 	forgetBound(userId, token);
-	if (token) dropSave(rt, token);
+	await rt.store.clearLocalCredentials(userId);
+	if (token) scheduleDropSave(rt, token);
 	return Boolean(token);
 }
 
-function dropSave(rt: PhiRuntime, token: string) {
-	const gen = saveDropGen(token) + 1;
-	saveDrops.delete(token);
-	saveDrops.set(token, gen);
-	evictOldest(saveDrops, SAVE_DROPS_MAX);
+function scheduleDropSave(rt: PhiRuntime, token: string) {
+	const seq = bumpDropSeq(token);
 	runInBackground(
-		Promise.resolve().then(() => rt.store.clearSessionSave(token)),
+		Promise.resolve().then(() => {
+			if (dropSeq.get(token) !== seq) return;
+			return rt.store.clearSessionSave(token);
+		}),
 		(err) =>
 			logger.warn(
 				`unbound save cleanup failed: ${err instanceof Error ? err.message : err}`,
 			),
 	);
+}
+
+function dropSave(rt: PhiRuntime, token: string) {
+	bumpSaveDrop(token);
+	scheduleDropSave(rt, token);
 }
 
 export async function loadSave(rt: PhiRuntime, db: Kv, userId: string) {
@@ -205,7 +230,17 @@ export async function loadSaveByToken(
 	const raw = await readSaveRaw(db, token, opts);
 	if (!raw) return undefined;
 	await ensureSongInfo();
-	return new rt.Save(JSON.parse(raw));
+	let parsed: SavePayload;
+	try {
+		parsed = JSON.parse(raw) as SavePayload;
+	} catch (err) {
+		logger.warn(
+			`corrupt cached save json skipped: ${err instanceof Error ? err.message : err}`,
+		);
+		blobMem.delete(token);
+		return undefined;
+	}
+	return new rt.Save(parsed);
 }
 
 export function saveIdentity(
@@ -451,7 +486,9 @@ async function updateSaveFor(
 			if (gone) logger.info("save not cached: unbound during the refresh");
 			else return db.set(SAVE(token), payload);
 		}),
-		snapshotB30(db, userId, save, snapsJob),
+		orphaned().then((gone) =>
+			gone ? undefined : snapshotB30(db, userId, save, snapsJob),
+		),
 		history
 			.then((m) =>
 				m
@@ -489,7 +526,14 @@ export async function snapshotB30(
 	} catch {
 		return;
 	}
-	const stored = JSON.parse((await (prev ?? db.get(key))) || "[]") as unknown[];
+	let stored: unknown[] = [];
+	try {
+		const raw = await (prev ?? db.get(key));
+		const parsed = raw ? JSON.parse(raw) : [];
+		if (Array.isArray(parsed)) stored = parsed;
+	} catch {
+		stored = [];
+	}
 	const row = {
 		t: Date.now(),
 		rks: save.saveInfo?.summary?.rankingScore,

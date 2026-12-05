@@ -87,6 +87,54 @@ const agent = outgoingAgent(
 	{ retry: "status" },
 );
 
+const externalSafeAgent = outgoingAgent(
+	{
+		connections: 8,
+		pipelining: 1,
+		keepAliveTimeout: 10_000,
+		keepAliveMaxTimeout: 30_000,
+		...tapAgent,
+	},
+	{ retry: "status", blockPrivateIps: true },
+);
+
+const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
+const MAX_SAME_ORIGIN_REDIRECTS = 3;
+const MAX_ERROR_BODY_BYTES = 16 * 1024;
+
+async function readTextCapped(
+	res: Response,
+	maxBytes: number,
+): Promise<string> {
+	if (!res.body) {
+		const text = await res.text().catch(() => "");
+		return text.slice(0, maxBytes);
+	}
+	const reader = res.body.getReader();
+	const chunks: Uint8Array[] = [];
+	let total = 0;
+	try {
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			const take = Math.min(value.byteLength, maxBytes - total);
+			if (take > 0) {
+				chunks.push(
+					take === value.byteLength ? value : value.subarray(0, take),
+				);
+				total += take;
+			}
+			if (total >= maxBytes) {
+				await reader.cancel().catch(() => undefined);
+				break;
+			}
+		}
+	} catch {
+		await reader.cancel().catch(() => undefined);
+	}
+	return Buffer.concat(chunks, total).toString("utf8");
+}
+
 type TapHttp = (
 	url: string | URL,
 	init?: Record<string, unknown>,
@@ -105,16 +153,60 @@ export function tapProxyForwardHeaders(
 	return headers;
 }
 
-const defaultTapHttp: TapHttp = (url, init = {}) => {
-	const proxy = tapCnProxyUrl(url);
-	if (!proxy) {
-		return outgoingFetch(url, { ...init, dispatcher: agent } as OutgoingInit);
+function resolveSameOriginRedirect(
+	from: string | URL,
+	location: string,
+): URL | undefined {
+	try {
+		const base = typeof from === "string" ? new URL(from) : from;
+		const next = new URL(location, base);
+		if (next.origin !== base.origin) return undefined;
+		return next;
+	} catch {
+		return undefined;
 	}
-	return outgoingFetch(proxy, {
-		...init,
-		headers: tapProxyForwardHeaders(url, init as RequestInit),
-		dispatcher: agent,
-	} as OutgoingInit);
+}
+
+const defaultTapHttp: TapHttp = async (url, init = {}) => {
+	const explicitManual = init.redirect === "manual";
+	const method = String(init.method ?? "GET").toUpperCase();
+	const blockPrivate = init.blockPrivateIps === true;
+	const { blockPrivateIps: _bp, ...rest } = init;
+	void _bp;
+	let current: string | URL = url;
+	for (let hop = 0; hop <= MAX_SAME_ORIGIN_REDIRECTS; hop++) {
+		const proxy = tapCnProxyUrl(current);
+		const dispatcher = proxy ? agent : blockPrivate ? externalSafeAgent : agent;
+		const res = proxy
+			? await outgoingFetch(proxy, {
+					...rest,
+					redirect: "manual",
+					headers: tapProxyForwardHeaders(current, rest as RequestInit),
+					dispatcher,
+				} as OutgoingInit)
+			: await outgoingFetch(current, {
+					...rest,
+					redirect: "manual",
+					dispatcher,
+				} as OutgoingInit);
+		if (explicitManual || !REDIRECT_STATUS.has(res.status)) return res;
+		const location = res.headers.get("location");
+		const next =
+			location && (method === "GET" || method === "HEAD")
+				? resolveSameOriginRedirect(current, location)
+				: undefined;
+		if (!next || hop === MAX_SAME_ORIGIN_REDIRECTS) {
+			await res.body?.cancel().catch(() => undefined);
+			throw new TapApiError(
+				`TapAPI unexpected redirect ${res.status}`,
+				false,
+				res.status,
+			);
+		}
+		await res.body?.cancel().catch(() => undefined);
+		current = next;
+	}
+	throw new TapApiError("TapAPI too many redirects", false, 310);
 };
 
 let tapHttp: TapHttp = defaultTapHttp;
@@ -211,7 +303,7 @@ function withTimeout(
 
 export async function tapFetch(
 	url: string | URL,
-	init: RequestInit = {},
+	init: RequestInit & { blockPrivateIps?: boolean } = {},
 	timeoutMs = TAPAPI_TIMEOUT_MS,
 ): Promise<Response> {
 	const ctx = tapWait.getStore();
@@ -236,6 +328,7 @@ export async function tapFetch(
 			const ms = Math.round(performance.now() - started);
 			// undici already retried these (idempotent methods): TapTap is unavailable
 			if (res.status >= 500 || res.status === 429) {
+				await res.body?.cancel().catch(() => undefined);
 				logger.warn(`tap ${method} ${tapUrl(url)} ${res.status} ${ms}ms`);
 				throw new TapApiError(
 					`TapAPI ${res.status} ${res.statusText}`,
@@ -244,7 +337,7 @@ export async function tapFetch(
 				);
 			}
 			if (!res.ok) {
-				const text = await res.text().catch(() => "");
+				const text = await readTextCapped(res, MAX_ERROR_BODY_BYTES);
 				if (!isOauthWait(res.status, text)) {
 					const code = bodyCode(text);
 					logger.warn(

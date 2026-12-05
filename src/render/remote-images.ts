@@ -22,14 +22,15 @@ type Entry = {
 const cache = new Map<string, Entry>();
 let cachedBytes = 0;
 
-const EMOJI_URL_PREFIX = "https://cdn.jsdelivr.net/gh/googlefonts/noto-emoji";
+const EMOJI_URL_RE =
+	/^https:\/\/cdn\.jsdelivr\.net\/gh\/googlefonts\/noto-emoji(?:@[A-Za-z0-9._-]+)?\/(?:svg|png)\/[A-Za-z0-9_-]+\.(?:svg|png)$/i;
 
 function isRemote(src: unknown): src is string {
 	return typeof src === "string" && /^https?:\/\//i.test(src);
 }
 
 export function isEmojiImageUrl(src: unknown): src is string {
-	return typeof src === "string" && src.startsWith(EMOJI_URL_PREFIX);
+	return typeof src === "string" && EMOJI_URL_RE.test(src);
 }
 
 function startsWith(bytes: Uint8Array, sig: number[], at = 0) {

@@ -8,6 +8,8 @@ import { isLevelKind } from "./manual-score.ts";
 import type { SimBaseRecord } from "./simulation.ts";
 import { roundUp, targetsFor } from "./targets.ts";
 
+const UNSAFE_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 type Limit =
 	| { type: "acc" | "score" | "rks"; value: number[] }
 	| { type: "custom"; value: (record: LevelRecordInfo) => boolean };
@@ -175,10 +177,13 @@ export class Save {
 		}
 		const idList = Object.keys(data.gameRecord || {});
 		for (const id of idList) {
-			const rows = data.gameRecord?.[id] || [];
+			if (UNSAFE_OBJECT_KEYS.has(id)) continue;
+			const rows = data.gameRecord?.[id];
+			if (!Array.isArray(rows)) continue;
 			this.gameRecord[id] = [];
-			for (const i in rows) {
-				const level = Number(i);
+			const maxLevel = Math.min(rows.length, 5);
+			for (let level = 0; level < maxLevel; level++) {
+				if (!(level in rows)) continue;
 				const rec = rows[level];
 				if (!rec) {
 					this.gameRecord[id]![level] = null;
@@ -373,6 +378,7 @@ export class Save {
 			stats[i]!.title = Level[i]!;
 		}
 		for (const id of Object.keys(this.gameRecord)) {
+			if (!Object.hasOwn(getInfo.ori_info, id)) continue;
 			const info = getInfo.ori_info[id];
 			if (!info?.chart) continue;
 			const record = this.gameRecord[id]!;
@@ -404,7 +410,9 @@ export class Save {
 	}
 
 	getScore(id: string, lv: string) {
-		return this.gameRecord[id]?.[LEVEL_NUM_SAFE(lv)];
+		return Object.hasOwn(this.gameRecord, id)
+			? this.gameRecord[id]?.[LEVEL_NUM_SAFE(lv)]
+			: undefined;
 	}
 }
 

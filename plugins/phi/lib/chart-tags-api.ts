@@ -85,6 +85,7 @@ export async function chartTagJsonFetchOnce(
 			signal: init.signal ?? AbortSignal.timeout(CHART_TAG_BACKGROUND_MS),
 			headers: chartTagHeaders(url),
 			dispatcher: agent,
+			redirect: "manual",
 		});
 		const ms = `${Math.round(performance.now() - started)}ms`;
 		if (!res.ok) {

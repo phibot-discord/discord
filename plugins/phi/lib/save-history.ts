@@ -3,6 +3,8 @@ import { fCompute } from "./fcompute.ts";
 import type { LevelRecordInfo } from "./level-record.ts";
 import type { Save } from "./save.ts";
 
+const UNSAFE_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 type ScoreDetail = [string | number, number, string | Date, boolean];
 type Dated<T> = { date: Date; value: T };
 type DatedRaw<T> = { date: string | Date; value: T };
@@ -92,20 +94,29 @@ export class SaveHistory {
 
 	constructor(raw: SaveHistoryRaw | null | undefined) {
 		const data = raw || {};
+		const cleanHistory: Record<
+			string,
+			Partial<Record<string, ScoreDetail[]>>
+		> = {};
 		const ids = Object.keys(data.scoreHistory || {});
 		for (const id of ids) {
+			if (UNSAFE_OBJECT_KEYS.has(id)) continue;
 			const record = data.scoreHistory?.[id];
-			if (!record) continue;
+			if (!record || typeof record !== "object") continue;
+			const cleanLevels: Partial<Record<string, ScoreDetail[]>> = {};
 			for (const level of ALL_LEVEL) {
+				if (!Object.hasOwn(record, level)) continue;
 				const list = record[level];
-				if (!list) continue;
+				if (!Array.isArray(list)) continue;
 				for (const item of list) item[2] = new Date(item[2]);
 				list.sort(
 					(a, b) => (a[2] as Date).getTime() - (b[2] as Date).getTime() || 0,
 				);
+				cleanLevels[level] = list;
 			}
+			cleanHistory[id] = cleanLevels;
 		}
-		this.scoreHistory = data.scoreHistory || {};
+		this.scoreHistory = cleanHistory;
 		this.data = (data.data || []).map((item) => ({
 			date: new Date(item.date),
 			value: item.value,
@@ -137,12 +148,15 @@ export class SaveHistory {
 	update(save: Save) {
 		const ids = Object.keys(save.gameRecord || {});
 		for (const id of ids) {
+			if (UNSAFE_OBJECT_KEYS.has(id)) continue;
+			const rows = save.gameRecord[id];
+			if (!Array.isArray(rows)) continue;
 			this.scoreHistory[id] ||= {};
-			for (const i in save.gameRecord[id]) {
-				const level = ALL_LEVEL[Number(i)]!;
-				let now = save.gameRecord[id]![Number(i)] as
-					| (LevelRecordInfo & { date?: Date })
-					| null;
+			const maxLevel = Math.min(rows.length, ALL_LEVEL.length);
+			for (let lv = 0; lv < maxLevel; lv++) {
+				if (!(lv in rows)) continue;
+				const level = ALL_LEVEL[lv]!;
+				let now = rows[lv] as (LevelRecordInfo & { date?: Date }) | null;
 				if (!now) continue;
 				now.date = save.saveInfo.modifiedAt.iso;
 				if (!this.scoreHistory[id]![level]?.length) {
@@ -212,41 +226,53 @@ export class SaveHistory {
 			}
 		}
 		const iso = save.saveInfo.modifiedAt.iso;
+		const rksVal = save.saveInfo.summary.rankingScore;
 		for (let i = this.rks.length - 1; i >= 0; i--) {
 			if (iso > new Date(this.rks[i]!.date)) {
-				if (
-					!this.rks[i + 1] ||
-					this.rks[i]!.value !== save.saveInfo.summary.rankingScore ||
-					this.rks[i + 1]?.value !== save.saveInfo.summary.rankingScore
+				if (!this.rks[i + 1]) {
+					if (
+						this.rks[i]!.value === rksVal &&
+						i >= 1 &&
+						this.rks[i - 1]!.value === rksVal
+					) {
+						this.rks[i]!.date = iso;
+					} else {
+						this.rks.splice(i + 1, 0, { date: iso, value: rksVal });
+					}
+				} else if (
+					this.rks[i]!.value !== rksVal ||
+					this.rks[i + 1]?.value !== rksVal
 				) {
-					this.rks.splice(i + 1, 0, {
-						date: iso,
-						value: save.saveInfo.summary.rankingScore,
-					});
+					this.rks.splice(i + 1, 0, { date: iso, value: rksVal });
 				}
 				break;
 			}
 		}
-		if (!this.rks.length)
-			this.rks.push({ date: iso, value: save.saveInfo.summary.rankingScore });
+		if (!this.rks.length) this.rks.push({ date: iso, value: rksVal });
 		if (!save.moneyUnread) {
+			const moneyVal = save.gameProgress.money;
 			for (let i = this.data.length - 1; i >= 0; i--) {
 				if (iso > new Date(this.data[i]!.date)) {
-					if (
-						!this.data[i + 1] ||
-						!checkValue(this.data[i]!.value, save.gameProgress.money) ||
-						!checkValue(this.data[i + 1]?.value, save.gameProgress.money)
+					if (!this.data[i + 1]) {
+						if (
+							checkValue(this.data[i]!.value, moneyVal) &&
+							i >= 1 &&
+							checkValue(this.data[i - 1]!.value, moneyVal)
+						) {
+							this.data[i]!.date = iso;
+						} else {
+							this.data.splice(i + 1, 0, { date: iso, value: moneyVal });
+						}
+					} else if (
+						!checkValue(this.data[i]!.value, moneyVal) ||
+						!checkValue(this.data[i + 1]?.value, moneyVal)
 					) {
-						this.data.splice(i + 1, 0, {
-							date: iso,
-							value: save.gameProgress.money,
-						});
+						this.data.splice(i + 1, 0, { date: iso, value: moneyVal });
 					}
 					break;
 				}
 			}
-			if (!this.data.length)
-				this.data.push({ date: iso, value: save.gameProgress.money });
+			if (!this.data.length) this.data.push({ date: iso, value: moneyVal });
 		}
 		const clg = save.saveInfo.summary.challengeModeRank;
 		for (let i = this.challengeModeRank.length - 1; i >= 0; i--) {
