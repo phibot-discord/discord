@@ -452,18 +452,18 @@ test("records per sync become bars, oldest first, latest highlighted", () => {
 	const svg = syncBars([16, 15, 15, 15, 8]);
 	const bars = [
 		...svg.matchAll(
-			/<path d="M([\d.]+) ([\d.]+) [^"]*" fill="#62d2ff" fill-opacity="([\d.]+)"/g,
+			/<path d="M([\d.]+) ([\d.]+) [^"]*" fill="#efeff5" fill-opacity="([\d.]+)"/g,
 		),
 	];
 	assert.equal(bars.length, 5);
 	// Oldest (8) on the left, newest (16, full height) on the right at full strength
 	assert.deepEqual(
 		bars.map((b) => b[3]),
-		["0.45", "0.45", "0.45", "0.45", "1"],
+		["0.3", "0.3", "0.3", "0.3", "1"],
 	);
 	assert.ok(Number(bars[0]![2]) > Number(bars[4]![2]));
 	assert.equal(bars[4]![2], "2.00");
-	assert.equal(bars[1]![1], "19.50");
+	assert.equal(bars[1]![1], "17.00");
 	assert.equal(syncBars([3]), "");
 	assert.equal(syncBars([]), "");
 	assert.equal(

@@ -6,6 +6,7 @@ import {
 	fitIntro,
 	fmtKiB,
 	infoView,
+	nameMetaW,
 	richPlain,
 } from "./info-common.ts";
 
@@ -89,7 +90,6 @@ test("buildChart maps up-from-min percentages into the plot, leaving the label g
 	);
 	assert.ok(c);
 	assert.equal(c.w, 300 - CHART_GUTTER);
-	// y 0% sits on the bottom grid line, 100% on the top one
 	assert.equal(c.dots[0]?.y, 108);
 	assert.equal(c.dots[1]?.y, 8);
 	assert.equal(c.dots[0]?.x, 6);
@@ -150,6 +150,10 @@ test("infoView: progress per difficulty, totals, hidden empty bits", () => {
 	assert.equal(inn?.unlocked, 0);
 	assert.equal(v.totals.cleared, 2);
 	assert.equal(v.totals.unlocked, 14);
+	assert.equal(v.totals.clearRate, "14.3%");
+	assert.equal(Math.round(v.totals.clearedPct * 10) / 10, 14.3);
+	assert.equal(v.totals.empty, false);
+	assert.equal(v.copy.rksLong, "Ranking score");
 	assert.ok(v.charts.rks);
 	assert.equal(v.charts.data, null);
 	assert.deepEqual(
@@ -163,4 +167,66 @@ test("infoView: progress per difficulty, totals, hidden empty bits", () => {
 test("the generated date is the China date", () => {
 	const v = infoView({}, "en", GEO, new Date("2026-10-06T20:00:00Z"));
 	assert.equal(v.generated, "2026/10/07");
+	assert.equal(v.totals.empty, true);
+	assert.equal(v.totals.clearedPct, 0);
+});
+
+test("the band shows the player's own background only when the card says it is theirs", () => {
+	const own = infoView(
+		{
+			gameuser: { backgroundurl: "/a/original_ill/ill/x.png", bannerOwn: true },
+		},
+		"en",
+		GEO,
+	);
+	assert.equal(own.bannerOwn, true);
+	const fallback = infoView(
+		{ gameuser: { backgroundurl: "/a/original_ill/illLow/x.png" } },
+		"en",
+		GEO,
+	);
+	assert.equal(fallback.bannerOwn, false);
+	assert.equal(
+		infoView({ gameuser: { backgroundurl: "", bannerOwn: true } }, "en", GEO)
+			.bannerOwn,
+		false,
+	);
+	assert.equal(infoView({}, "en", GEO).bannerOwn, false);
+});
+
+test("nameMetaW reserves room for the challenge badge and the data text", () => {
+	const meta = { clg: 240, dataPad: 120, dataPx: 22 };
+	assert.equal(nameMetaW(undefined, true, "790MiB"), 0);
+	assert.equal(nameMetaW(meta, false, ""), 0);
+	assert.equal(nameMetaW(meta, true, ""), 240);
+	const both = nameMetaW(meta, true, "790MiB 937KiB");
+	assert.ok(both > 240 + 120);
+	assert.equal(both, 240 + nameMetaW(meta, false, "790MiB 937KiB"));
+});
+
+test("a long name shrinks further when the challenge and data share its line", () => {
+	const data = {
+		gameuser: {
+			PlayerId: "The Quick Brown Fox Jumps Over The Lazy Dog",
+			ChallengeMode: 3,
+			ChallengeModeRank: 51,
+			data: "790MiB 937KiB",
+		},
+	};
+	const geo = { ...GEO, nameW: 1028, nameMax: 34, nameMin: 12 };
+	const alone = infoView(data, "en", geo);
+	const shared = infoView(data, "en", {
+		...geo,
+		nameMeta: { clg: 240, dataPad: 120, dataPx: 22 },
+	});
+	assert.equal(alone.challenge?.rank, 51);
+	assert.equal(alone.dataText, "790MiB 937KiB");
+	assert.ok(shared.namePx < alone.namePx);
+	const noMeta = infoView(
+		{ gameuser: { ...data.gameuser, ChallengeMode: 0, data: "0KiB" } },
+		"en",
+		{ ...geo, nameMeta: { clg: 240, dataPad: 120, dataPx: 22 } },
+	);
+	assert.equal(noMeta.namePx, alone.namePx);
+	assert.equal(noMeta.trends[1]?.value, "—");
 });

@@ -5,11 +5,10 @@
 <div class="us-card us-l-{{us.lc}}">
 	{{if background}}<img class="us-bgimg" src="{{background}}" alt="">{{/if}}
 	<div class="us-bgshade"></div>
-	<div class="us-bgstripes"></div>
 
 	<div class="us-head">
 		<div class="us-id">
-			<div class="us-eyebrow"><div class="us-mark"></div><p>{{us.vt.eyebrow}}</p></div>
+			<div class="us-eyebrow"><p>{{us.vt.eyebrow}}</p></div>
 			<div class="us-name"><p style="font-size:{{us.name.px}}px;">{{@ us.name.html}}</p></div>
 			<div class="us-meta">
 				{{if us.challenge}}
@@ -94,7 +93,7 @@
 
 	{{if us.gains.length}}
 	<div class="us-sec">
-		<div class="us-sec-h"><div class="us-mark"></div><p class="us-sec-t">{{us.vt.gains}}</p><p class="us-sec-m">{{us.gainsMeta}}</p></div>
+		<div class="us-sec-h"><p class="us-sec-t">{{us.vt.gains}}</p><p class="us-sec-m">{{us.gainsMeta}}</p></div>
 		<div class="us-gains us-gains-{{us.gainsLayout}}">
 			{{each us.gains g}}
 			<div class="us-gain{{if g.phi}} us-gain-phi{{/if}}">
@@ -137,7 +136,7 @@
 
 	{{if us.showMovement}}
 	<div class="us-sec">
-		<div class="us-sec-h"><div class="us-mark"></div><p class="us-sec-t">{{us.vt.movement}}</p>{{if us.movement.meta}}<p class="us-sec-m">{{us.movement.meta}}</p>{{/if}}</div>
+		<div class="us-sec-h"><p class="us-sec-t">{{us.vt.movement}}</p>{{if us.movement.meta}}<p class="us-sec-m">{{us.movement.meta}}</p>{{/if}}</div>
 		{{if us.movement.state == "changed"}}
 		<div class="us-moves us-moves-{{us.movement.layout}}">
 			{{each us.movement.sides side}}
@@ -171,7 +170,7 @@
 
 	{{if us.tasks.length}}
 	<div class="us-sec">
-		<div class="us-sec-h"><div class="us-mark"></div><p class="us-sec-t">{{us.vt.tasks}}</p>{{if us.taskTime}}<p class="us-sec-m">{{us.taskTime}}</p>{{/if}}</div>
+		<div class="us-sec-h"><p class="us-sec-t">{{us.vt.tasks}}</p>{{if us.taskTime}}<p class="us-sec-m">{{us.taskTime}}</p>{{/if}}</div>
 		<div class="us-list">
 			{{each us.tasks task}}
 			<div class="us-row us-task">
@@ -188,7 +187,7 @@
 
 	{{if us.groups.length}}
 	<div class="us-sec">
-		<div class="us-sec-h"><div class="us-mark"></div><p class="us-sec-t">{{us.listTitle}}</p><p class="us-sec-m">{{us.vt.updatesMeta}}</p></div>
+		<div class="us-sec-h"><p class="us-sec-t">{{us.listTitle}}</p><p class="us-sec-m">{{us.vt.updatesMeta}}</p></div>
 		{{if us.listCols}}
 		<div class="us-cols">
 			<p class="us-c-grade"></p>
@@ -202,7 +201,7 @@
 		{{/if}}
 		{{each us.groups grp}}
 		<div class="us-grp">
-			<div class="us-grp-h"><div class="us-grp-dot"></div><p class="us-grp-d">{{grp.day}}</p><p class="us-grp-n">{{grp.count}}</p></div>
+			<div class="us-grp-h"><p class="us-grp-d">{{grp.day}}</p><p class="us-grp-n">{{grp.count}}</p></div>
 			<div class="us-list">
 				{{each grp.rows r}}
 				<div class="us-row{{if r.phi}} us-row-phi{{/if}}">

@@ -1,4 +1,3 @@
-// Tips are pre-broken into lines (fitTip): a CSS clamp puts each colour emoji on its own line
 import { fmtCount, fmtTopPercent } from "../leaderboard.ts";
 import type { AccRankBadge } from "../score-avg.ts";
 import { textEm } from "../text-fit.ts";
@@ -20,7 +19,6 @@ const MODIFIED = /^\p{Emoji_Modifier_Base}\p{Emoji_Modifier}/u;
 const FLAG = /^(?:\p{Regional_Indicator}){1,2}$/u;
 const KEYCAP = /^[#*0-9]\uFE0F?\u20E3$/u;
 
-// Same test as extractEmojis: whether Takumi swaps this grapheme for an emoji image
 export function isEmojiImage(g: string): boolean {
 	if (g.includes("\uFE0E")) return false;
 	if (FLAG.test(g) || KEYCAP.test(g)) return true;
@@ -33,7 +31,6 @@ export function isEmojiImage(g: string): boolean {
 	);
 }
 
-/** An emoji image is 1em wide plus 0.15em of margin */
 const EMOJI_EM = 1.15;
 const INVISIBLE = /[\u200B-\u200D\u2060]|\uFE0E|\uFE0F/g;
 
@@ -106,7 +103,6 @@ export function wrapLines(
 			lines.push(gs.slice(i).join("").trimEnd());
 			break;
 		}
-		// Break at the overflow when allowed, else at the last break unless under 1/3 full, else mid-word
 		const end = j === brk ? j : brk > i && brkEm >= widthEm / 3 ? brk : j;
 		lines.push(
 			gs
@@ -143,6 +139,28 @@ export function pickTip(tips: unknown, catalogTips: string[] | undefined) {
 	if (typeof tips === "string" && tips.trim()) return tips;
 	const list = (catalogTips || []).map((t) => t.trim()).filter(Boolean);
 	return list.length ? list[Math.floor(Math.random() * list.length)]! : "";
+}
+
+export function pushTier(push: string): "easy" | "mid" | "hard" | "" {
+	const value = Number.parseFloat(push);
+	if (!Number.isFinite(value)) return "";
+	return value < 99.5 ? "easy" : value < 99.85 ? "mid" : "hard";
+}
+
+const BAR_FLOOR = 10;
+
+export function barRange(values: number[]): { lo: number; hi: number } {
+	const real = values.filter((v) => v > 0);
+	return real.length
+		? { lo: Math.min(...real), hi: Math.max(...real) }
+		: { lo: 0, hi: 0 };
+}
+
+export function barFill(value: number, lo: number, hi: number): number {
+	if (!(value > 0) || !(hi > 0)) return 0;
+	if (hi <= lo) return 100;
+	const t = Math.min(1, Math.max(0, (value - lo) / (hi - lo)));
+	return Math.round((BAR_FLOOR + (100 - BAR_FLOOR) * t) * 10) / 10;
 }
 
 export type RankParts = {

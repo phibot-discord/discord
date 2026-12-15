@@ -3,148 +3,196 @@
 <head>
 	<meta charset="utf-8">
 	<title>phi</title>
-	<link rel="stylesheet" href="phi-css://info-base.css">
 </head>
 <body>
-	<div class="ib-bg">
-		{{if background}}<img src="{{background}}">{{/if}}
-		<div class="ib-shade"></div>
-	</div>
-	<div class="ib-root ip">
-		<div class="ip-banner">
-			{{if iv.banner}}<img src="{{iv.banner}}">{{/if}}
-			<div class="ip-banner-fade"></div>
+	<div class="ip{{if iv.bannerOwn}} has-banner{{/if}}">
+		<div class="ip-band">
+			{{if iv.bannerOwn}}<img class="ip-band-own" src="{{iv.banner}}">{{else if background}}<img src="{{background}}">{{/if}}
+			<div class="ip-band-shade"></div>
 		</div>
-		<header class="ip-id">
-			<img class="ip-avatar" src="{{_res_path}}html/avatar/{{iv.avatar}}.png">
-			<div class="ip-id-t">
-				<div class="ib-kicker ip-kicker"><div class="ib-kicker-bar"></div><p>{{iv.copy.kicker}}</p></div>
-				<p class="ip-name" style="font-size:{{iv.namePx}}px;">{{@iv.nameHtml}}</p>
-			</div>
-		</header>
-
-		<section class="ip-metrics">
-			<div class="ib-panel ip-rks">
-				<p class="ip-l">{{iv.copy.rks}}</p>
-				<p class="ip-rks-v">{{iv.rks}}</p>
-			</div>
-			<div class="ip-metrics-row">
-				{{if iv.challenge}}
-				<div class="ib-panel ip-metric">
-					<p class="ip-l">{{iv.copy.challenge}}</p>
-					<div class="ip-clg">
-						<img src="{{_res_path}}html/otherimg/{{iv.challenge.mode}}.png">
-						<p class="ip-clg-n">{{iv.challenge.rank}}</p>
-					</div>
-				</div>
-				{{/if}}
-				{{if iv.dataText}}
-				<div class="ib-panel ip-metric ip-metric-grow">
-					<p class="ip-l">{{iv.copy.data}}</p>
-					<p class="ip-data">{{iv.dataText}}</p>
-				</div>
-				{{/if}}
-			</div>
-		</section>
-
-		{{if iv.intro}}
-		<section class="ib-panel ip-intro">
-			<p class="ip-l">{{iv.copy.intro}}</p>
-			<p class="ip-intro-t" style="font-size:{{iv.intro.px}}px;line-height:{{Math.round(iv.intro.px * 1.45)}}px;">{{@iv.intro.html}}</p>
-		</section>
-		{{/if}}
-
-		<section class="ip-block">
-			<div class="ib-section ip-section"><div class="ib-section-mark"></div><p>{{iv.copy.levels}}</p></div>
-			<div class="ip-levels">
-				{{each iv.levels lv}}
-				<div class="ib-panel ip-level ib-lv-{{lv.key}}{{lv.empty ? ' is-empty' : ''}}">
-					<div class="ib-lv-edge"></div>
-					<div class="ip-lv-head">
-						<p class="ib-chip ip-chip">{{lv.key}}</p>
-						{{if lv.rating}}<img class="ip-lv-rating" src="{{_res_path}}html/otherimg/{{lv.rating}}.png">{{/if}}
-						<div class="ip-lv-unlock"><p>{{lv.unlocked}}</p><p class="ip-dim">/ {{lv.total}}</p></div>
-					</div>
-					<div class="ip-lv-main">
-						<p class="ip-lv-big">{{lv.cleared}}</p>
-						<p class="ip-lv-rate">{{lv.clearRate}}</p>
-					</div>
-					<div class="ib-bar ip-bar"><div class="ib-bar-fill" style="width:{{lv.clearedPct}}%;"></div></div>
-					<div class="ip-lv-row"><p>FC</p><p class="ip-num">{{lv.fc}}</p></div>
-					<div class="ip-lv-row"><p>{{iv.copy.phiShort}}</p><p class="ip-num ip-gold">{{lv.phi}}</p></div>
-					<div class="ip-lv-foot">
-						<div><p class="ip-lv-stat-l">{{iv.copy.score}}</p><p class="ip-lv-stat-v">{{lv.scorePct}}</p></div>
-						<div><p class="ip-lv-stat-l">{{iv.copy.best}}</p><p class="ip-lv-stat-v">{{lv.best}}</p></div>
-					</div>
-				</div>
-				{{/each}}
-			</div>
-		</section>
-
-		<section class="ip-block">
-			<div class="ib-section ip-section"><div class="ib-section-mark"></div><p>{{iv.copy.charts}}</p></div>
-			{{each iv.trends tr}}
-			<div class="ib-panel ip-chart">
-				<div class="ip-chart-head">
-					<p class="ip-chart-t">{{tr.title}}</p>
-					<p class="ip-chart-v">{{tr.value}}</p>
-				</div>
-				{{if tr.chart}}
-				<div class="ib-chart">
-					<div class="ib-plot-row">
-						<div class="ib-plot" style="width:{{tr.chart.w}}px;height:{{tr.chart.h}}px;">
-							<svg width="{{tr.chart.w}}" height="{{tr.chart.h}}" viewBox="0 0 {{tr.chart.w}} {{tr.chart.h}}" xmlns="http://www.w3.org/2000/svg">
-								<defs><linearGradient id="fill-tr-{{$index}}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6fd6e8" stop-opacity="0.32"/><stop offset="1" stop-color="#6fd6e8" stop-opacity="0"/></linearGradient></defs>
-								{{each tr.chart.grid y}}<line x1="0" x2="{{tr.chart.w}}" y1="{{y}}" y2="{{y}}" stroke="#ffffff" stroke-opacity="0.08" stroke-width="1"/>{{/each}}
-								<path d="{{tr.chart.area}}" fill="url(#fill-tr-{{$index}})"/>
-								<path d="{{tr.chart.line}}" fill="none" stroke="#6fd6e8" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-								<circle cx="{{tr.chart.last.x}}" cy="{{tr.chart.last.y}}" r="6" fill="#6fd6e8"/>
-							</svg>
+		<div class="ip-wrap">
+			<header class="ip-head">
+				<p class="ip-eyebrow">{{iv.copy.kicker}} · {{iv.copy.rksLong}}</p>
+				<p class="ip-rks">{{iv.rks}}</p>
+				<div class="ip-byline">
+					<div class="ip-avatar">{{if iv.avatarSrc}}<img src="{{iv.avatarSrc}}">{{else}}<img src="{{_res_path}}html/avatar/{{iv.avatar}}.png">{{/if}}</div>
+					<div class="ip-who">
+						<p class="ip-name" style="font-size:{{iv.namePx}}px;">{{@iv.nameHtml}}</p>
+						{{if iv.challenge || iv.dataText}}
+						<div class="ip-metas">
+							{{if iv.challenge}}
+							<div class="ip-meta">
+								<p class="ip-meta-l">{{iv.copy.challenge}}</p>
+								<div class="ip-clg">
+									<img src="{{_res_path}}html/otherimg/{{iv.challenge.mode}}.png">
+									<p class="ip-clg-n">{{iv.challenge.rank}}</p>
+								</div>
+							</div>
+							{{/if}}
+							{{if iv.dataText}}
+							<div class="ip-meta{{if iv.challenge}} is-split{{/if}}">
+								<p class="ip-meta-l">{{iv.copy.data}}</p>
+								<p class="ip-data">{{iv.dataText}}</p>
+							</div>
+							{{/if}}
 						</div>
-						<div class="ib-gutter ip-gutter" style="height:{{tr.chart.h}}px;"><p class="ib-y">{{tr.chart.yTop}}</p><p class="ib-y">{{tr.chart.yBottom}}</p></div>
-					</div>
-					<div class="ib-x ip-x" style="width:{{tr.chart.w}}px;">
-						{{each tr.chart.xTicks t}}<p class="ib-x-t ib-x-{{t.anchor}}" style="left:{{t.x}}px;">{{t.label}}</p>{{/each}}
+						{{/if}}
 					</div>
 				</div>
-				{{else}}
-				<p class="ib-empty ip-empty">{{iv.copy.noTrend}}</p>
-				{{/if}}
-			</div>
-			{{/each}}
-			{{if iv.charts.acc}}
-			<div class="ib-panel ip-chart">
-				<div class="ip-chart-head ip-chart-head-col">
-					<p class="ip-chart-t">{{iv.copy.accTitle}}</p>
-				</div>
-				<div class="ib-chart">
-					<div class="ib-plot-row">
-						<div class="ib-plot" style="width:{{iv.charts.acc.w}}px;height:{{iv.charts.acc.h}}px;">
-							<svg width="{{iv.charts.acc.w}}" height="{{iv.charts.acc.h}}" viewBox="0 0 {{iv.charts.acc.w}} {{iv.charts.acc.h}}" xmlns="http://www.w3.org/2000/svg">
-								<defs><linearGradient id="fill-acc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f2c45a" stop-opacity="0.28"/><stop offset="1" stop-color="#f2c45a" stop-opacity="0"/></linearGradient></defs>
-								{{each iv.charts.acc.grid y}}<line x1="0" x2="{{iv.charts.acc.w}}" y1="{{y}}" y2="{{y}}" stroke="#ffffff" stroke-opacity="0.08" stroke-width="1"/>{{/each}}
-								<path d="{{iv.charts.acc.area}}" fill="url(#fill-acc)"/>
-								<path d="{{iv.charts.acc.line}}" fill="none" stroke="#f2c45a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-								{{each iv.charts.acc.dots d}}<circle cx="{{d.x}}" cy="{{d.y}}" r="4.5" fill="#0b1018" stroke="#f2c45a" stroke-width="2.5"/>{{/each}}
-							</svg>
-						</div>
-						<div class="ib-gutter ip-gutter" style="height:{{iv.charts.acc.h}}px;"><p class="ib-y">{{iv.charts.acc.yTop}}</p><p class="ib-y">{{iv.charts.acc.yBottom}}</p></div>
-					</div>
-					<div class="ib-x ip-x" style="width:{{iv.charts.acc.w}}px;">
-						{{each iv.charts.acc.xTicks t}}<p class="ib-x-t ib-x-{{t.anchor}}" style="left:{{t.x}}px;">{{t.label}}</p>{{/each}}
-					</div>
-				</div>
-			</div>
+			</header>
+
+			{{if iv.intro}}
+			<section class="ip-quote">
+				<p class="ip-eyebrow">{{iv.copy.intro}}</p>
+				<p class="ip-quote-t" style="font-size:{{iv.intro.px}}px;line-height:{{Math.round(iv.intro.px * 1.45)}}px;">{{@iv.intro.html}}</p>
+			</section>
 			{{/if}}
-		</section>
 
-		<footer class="ip-foot">
-			{{if iv.tip}}<p class="ip-tip">{{iv.copy.tip}} · {{iv.tip}}</p>{{/if}}
-			<div class="ip-foot-row">
-				<p>{{iv.copy.generated}} {{iv.generated}}</p>
-				<p class="ib-foot-mark">PHIBOT</p>
-			</div>
-		</footer>
+			<section class="ip-sec">
+				<div class="ip-sec-head">
+					<p class="ip-sec-l">{{iv.copy.levels}}</p>
+					<p class="ip-sec-note">{{iv.totals.total}} {{iv.copy.charts_}}</p>
+				</div>
+				<div class="ip-ledger">
+					<div class="ip-row ip-row-head">
+						<p class="ip-k"></p>
+						{{each iv.levels lv}}
+						<div class="ip-v ip-head-lv ip-lv-{{lv.key}}{{lv.empty ? ' is-empty' : ''}}">
+							{{if lv.rating}}<img class="ip-rating" src="{{_res_path}}html/otherimg/{{lv.rating}}.png">{{/if}}
+							<p class="ip-chip">{{lv.key}}</p>
+						</div>
+						{{/each}}
+						<div class="ip-v ip-head-lv is-total"><p class="ip-total-l">{{iv.copy.total}}</p></div>
+					</div>
+					<div class="ip-row">
+						<p class="ip-k">{{iv.copy.unlocked}}</p>
+						{{each iv.levels lv}}<div class="ip-v ip-pair{{lv.empty ? ' is-empty' : ''}}"><p>{{lv.unlocked}}</p><p class="ip-of">/{{lv.total}}</p></div>{{/each}}
+						<div class="ip-v ip-pair is-total{{if iv.totals.empty}} is-empty{{/if}}"><p>{{iv.totals.unlocked}}</p><p class="ip-of">/{{iv.totals.total}}</p></div>
+					</div>
+					<div class="ip-row">
+						<p class="ip-k">{{iv.copy.cleared}}</p>
+						{{each iv.levels lv}}<p class="ip-v{{lv.empty ? ' is-empty' : ''}}">{{lv.cleared}}</p>{{/each}}
+						<p class="ip-v is-total{{if iv.totals.empty}} is-empty{{/if}}">{{iv.totals.cleared}}</p>
+					</div>
+					<div class="ip-row ip-row-rate">
+						<p class="ip-k">{{iv.copy.clearRate}}</p>
+						{{each iv.levels lv}}
+						<div class="ip-v ip-rate ip-lv-{{lv.key}}{{lv.empty ? ' is-empty' : ''}}">
+							<p>{{lv.clearRate}}</p>
+							<div class="ip-bar"><div class="ip-bar-fill" style="width:{{lv.clearedPct}}%;"></div></div>
+						</div>
+						{{/each}}
+						<div class="ip-v ip-rate is-total{{if iv.totals.empty}} is-empty{{/if}}">
+							<p>{{iv.totals.clearRate}}</p>
+							<div class="ip-bar"><div class="ip-bar-fill" style="width:{{iv.totals.clearedPct}}%;"></div></div>
+						</div>
+					</div>
+					<div class="ip-row">
+						<p class="ip-k">FC</p>
+						{{each iv.levels lv}}<p class="ip-v{{lv.empty ? ' is-empty' : ''}}">{{lv.fc}}</p>{{/each}}
+						<p class="ip-v is-total{{if iv.totals.empty}} is-empty{{/if}}">{{iv.totals.fc}}</p>
+					</div>
+					<div class="ip-row ip-row-phi">
+						<p class="ip-k ip-keep">{{iv.copy.phiShort}}</p>
+						{{each iv.levels lv}}<p class="ip-v{{lv.empty ? ' is-empty' : ''}}">{{lv.phi}}</p>{{/each}}
+						<p class="ip-v is-total{{if iv.totals.empty}} is-empty{{/if}}">{{iv.totals.phi}}</p>
+					</div>
+					<div class="ip-row">
+						<p class="ip-k">{{iv.copy.score}}</p>
+						{{each iv.levels lv}}<p class="ip-v{{lv.empty ? ' is-empty' : ''}}">{{lv.scorePct}}</p>{{/each}}
+						<p class="ip-v is-total{{if iv.totals.empty}} is-empty{{/if}}">{{iv.totals.scorePct}}</p>
+					</div>
+					<div class="ip-row">
+						<p class="ip-k">{{iv.copy.best}}</p>
+						{{each iv.levels lv}}<p class="ip-v{{lv.empty ? ' is-empty' : ''}}">{{lv.best}}</p>{{/each}}
+						<p class="ip-v is-total{{if iv.totals.empty}} is-empty{{/if}}"></p>
+					</div>
+					<div class="ip-row">
+						<p class="ip-k">{{iv.copy.lowest}}</p>
+						{{each iv.levels lv}}<p class="ip-v ip-soft{{lv.empty ? ' is-empty' : ''}}">{{lv.lowest}}</p>{{/each}}
+						<p class="ip-v is-total{{if iv.totals.empty}} is-empty{{/if}}"></p>
+					</div>
+				</div>
+			</section>
+
+			<section class="ip-sec">
+				<div class="ip-sec-head">
+					<p class="ip-sec-l">{{iv.copy.charts}}</p>
+				</div>
+				<div class="ip-trends">
+					{{each iv.trends tr}}
+					<div class="ip-trend">
+						<div class="ip-trend-head">
+							<p class="ip-trend-t">{{tr.title}}</p>
+							<p class="ip-trend-v">{{tr.value}}</p>
+						</div>
+						{{if tr.chart}}
+						<div class="ip-chart">
+							<div class="ip-plot-row">
+								<div class="ip-plot" style="width:{{tr.chart.w}}px;height:{{tr.chart.h}}px;">
+									<svg width="{{tr.chart.w}}" height="{{tr.chart.h}}" viewBox="0 0 {{tr.chart.w}} {{tr.chart.h}}" xmlns="http://www.w3.org/2000/svg">
+										<defs><linearGradient id="fill-tr-{{$index}}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#efeff5" stop-opacity="0.14"/><stop offset="1" stop-color="#efeff5" stop-opacity="0"/></linearGradient></defs>
+										{{each tr.chart.grid y}}<line x1="0" x2="{{tr.chart.w}}" y1="{{y}}" y2="{{y}}" stroke="#efeff5" stroke-opacity="0.08" stroke-width="1"/>{{/each}}
+										<path d="{{tr.chart.area}}" fill="url(#fill-tr-{{$index}})"/>
+										<path d="{{tr.chart.line}}" fill="none" stroke="#efeff5" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+										<circle cx="{{tr.chart.last.x}}" cy="{{tr.chart.last.y}}" r="10" fill="#efeff5" fill-opacity="0.16"/>
+										<circle cx="{{tr.chart.last.x}}" cy="{{tr.chart.last.y}}" r="5" fill="#efeff5"/>
+									</svg>
+								</div>
+								<div class="ip-gutter" style="height:{{tr.chart.h}}px;"><p class="ip-y">{{tr.chart.yTop}}</p><p class="ip-y">{{tr.chart.yBottom}}</p></div>
+							</div>
+							<div class="ip-x" style="width:{{tr.chart.w}}px;">
+								{{each tr.chart.xTicks t}}<p class="ip-x-t ip-x-{{t.anchor}}" style="left:{{t.x}}px;">{{t.label}}</p>{{/each}}
+							</div>
+						</div>
+						{{else}}
+						<p class="ip-empty">{{iv.copy.noTrend}}</p>
+						{{/if}}
+					</div>
+					{{/each}}
+					{{if iv.charts.acc}}
+					<div class="ip-trend">
+						<div class="ip-trend-head">
+							<p class="ip-trend-t">{{iv.copy.accTitle}}</p>
+						</div>
+						<div class="ip-chart">
+							<div class="ip-plot-row">
+								<div class="ip-plot" style="width:{{iv.charts.acc.w}}px;height:{{iv.charts.acc.h}}px;">
+									<svg width="{{iv.charts.acc.w}}" height="{{iv.charts.acc.h}}" viewBox="0 0 {{iv.charts.acc.w}} {{iv.charts.acc.h}}" xmlns="http://www.w3.org/2000/svg">
+										<defs><linearGradient id="fill-acc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#efeff5" stop-opacity="0.14"/><stop offset="1" stop-color="#efeff5" stop-opacity="0"/></linearGradient></defs>
+										{{each iv.charts.acc.grid y}}<line x1="0" x2="{{iv.charts.acc.w}}" y1="{{y}}" y2="{{y}}" stroke="#efeff5" stroke-opacity="0.08" stroke-width="1"/>{{/each}}
+										<path d="{{iv.charts.acc.area}}" fill="url(#fill-acc)"/>
+										<path d="{{iv.charts.acc.line}}" fill="none" stroke="#efeff5" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+										{{each iv.charts.acc.dots d}}<circle cx="{{d.x}}" cy="{{d.y}}" r="5" fill="#16161d" stroke="#efeff5" stroke-width="2.5"/>{{/each}}
+									</svg>
+								</div>
+								<div class="ip-gutter" style="height:{{iv.charts.acc.h}}px;"><p class="ip-y">{{iv.charts.acc.yTop}}</p><p class="ip-y">{{iv.charts.acc.yBottom}}</p></div>
+							</div>
+							<div class="ip-x" style="width:{{iv.charts.acc.w}}px;">
+								{{each iv.charts.acc.xTicks t}}<p class="ip-x-t ip-x-{{t.anchor}}" style="left:{{t.x}}px;">{{t.label}}</p>{{/each}}
+							</div>
+						</div>
+					</div>
+					{{/if}}
+				</div>
+			</section>
+
+			<footer class="ip-foot">
+				<div class="ip-tip">
+					{{if iv.tip}}
+					<p class="ip-tip-l">{{iv.copy.tip}}</p>
+					<p class="ip-tip-t">{{iv.tip}}</p>
+					{{/if}}
+				</div>
+				<div class="ip-brand">
+					<p class="ip-mark">PHIBOT</p>
+					<div class="ip-gen">
+						<p class="ip-gen-l">{{iv.copy.generated}}</p>
+						<p class="ip-gen-v">{{iv.generated}}</p>
+					</div>
+				</div>
+			</footer>
+		</div>
 	</div>
 </body>
 </html>

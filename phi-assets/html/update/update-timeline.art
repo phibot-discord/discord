@@ -7,10 +7,8 @@
 	<div class="background tl-bg"><img src="{{background}}" alt=""></div>
 	{{/if}}
 	<div class="tl-veil"></div>
-	<div class="tl-deco"></div>
 	<div class="tl-inner">
 		<section class="tl-head">
-			<div class="tl-head-bar"></div>
 			<div class="tl-id">
 				<p class="tl-over">{{vt.overline}}</p>
 				<div class="tl-name" style="font-size:{{tl.namePx}}px">
@@ -127,7 +125,7 @@
 
 			{{if tl.empty}}
 			<div class="tl-empty">
-				<div class="tl-empty-line"></div>
+				<div class="tl-empty-mark"><div class="tl-empty-stem"></div><div class="tl-empty-node"></div><div class="tl-empty-stem tl-empty-stem-b"></div></div>
 				<p class="tl-empty-title">{{vt.emptyTitle}}</p>
 				<div class="tl-empty-body">{{each vt.emptyBody line}}<p>{{line}}</p>{{/each}}</div>
 			</div>
@@ -154,7 +152,7 @@
 					<p class="tl-col tl-c-rks">{{vt.colRks}}</p>
 				</div>
 				{{each day.entries e}}
-				<div class="tl-entry">
+				<div class="tl-entry{{if e.ap}} tl-entry-ap{{/if}}">
 					<div class="tl-jacket">{{if e.ill}}<img src="{{e.ill}}" alt="">{{/if}}</div>
 					<div class="tl-info {{e.twoLine ? 'tl-2l' : ''}}">
 						<div class="tl-title" style="font-size:{{e.titlePx}}px">

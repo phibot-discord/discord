@@ -7,6 +7,8 @@ import {
 	analysisView,
 	avgLabel,
 	chipTexts,
+	DENSITY,
+	eyebrow,
 	fitName,
 	fitRank,
 	fitTitle,
@@ -16,11 +18,15 @@ import {
 	prepareTable,
 	pushKey,
 	pushTier,
+	rankNumPx,
 	richTextLines,
+	rowHeight,
+	TABLE_H,
 	type TableItem,
 	type TableRow,
 	TITLE_W,
 	tableCopy,
+	tableHeight,
 	tableItems,
 	tagFontPx,
 	tipView,
@@ -64,15 +70,16 @@ test("paddedScore splits the leading zeros of a 7-digit score", () => {
 test("fitTitle keeps short titles on one line and wraps long ones in two", () => {
 	assert.deepEqual(fitTitle("Stasis", TITLE_W.push), {
 		lines: ["Stasis"],
-		px: 18,
+		px: 21,
 		clip: false,
 	});
+	assert.equal(fitTitle("Stasis", TITLE_W.push, "dense").px, 19);
 	const long = "Compute It With Some Devilish Alcoholic Steampunk Engines";
 	const two = fitTitle(long, TITLE_W.push);
 	assert.equal(two.lines.length, 2);
 	assert.equal(two.lines.join(" "), long);
 	assert.equal(two.clip, false);
-	assert.ok(two.px >= 12 && two.px <= 18);
+	assert.ok(two.px >= 14 && two.px <= 21);
 	for (const line of two.lines)
 		assert.ok(textEm(line) * two.px <= TITLE_W.push);
 	const wide = fitTitle(long, TITLE_W.wide);
@@ -85,10 +92,11 @@ test("fitTitle ends an impossible title with an explicit ellipsis", () => {
 	const huge = "終わりなき旅路の果てに".repeat(12);
 	const fit = fitTitle(huge, TITLE_W.push);
 	assert.equal(fit.clip, true);
-	assert.equal(fit.px, 12);
+	assert.equal(fit.px, 14);
 	assert.equal(fit.lines.length, 1);
 	assert.ok(fit.lines[0]!.endsWith("…"));
-	assert.ok(textEm(fit.lines[0]!) <= (TITLE_W.push / 12) * 1.85);
+	assert.ok(textEm(fit.lines[0]!) <= (TITLE_W.push / 14) * 1.85);
+	assert.equal(fitTitle(huge, TITLE_W.push, "dense").px, 13);
 });
 
 test("truncateEm leaves fitting text alone and cuts the rest", () => {
@@ -102,17 +110,17 @@ test("richTextLines and fitName read the plain text of a rich player name", () =
 	const html =
 		'<span style="color:#f0a">Saku</span><b>ra</b> &amp; <i>Chi</i><br>second &lt;line&gt;';
 	assert.deepEqual(richTextLines(html), ["Sakura & Chi", "second <line>"]);
-	assert.deepEqual(fitName("樱本千雪", 540), { px: 40, clip: false });
+	assert.deepEqual(fitName("樱本千雪", 540), { px: 34, clip: false });
 	const twoLines = fitName("A<br>B", 540);
-	assert.equal(twoLines.px, 28);
+	assert.equal(twoLines.px, 24);
 	const long = fitName("W".repeat(60), 540);
-	assert.deepEqual(long, { px: 16, clip: true });
+	assert.deepEqual(long, { px: 18, clip: true });
 	const mid = fitName(
 		"Sakuramoto Chiyuki the Extremely Long Named Player",
 		540,
 	);
-	assert.ok(mid.px < 40 && mid.px >= 16 && !mid.clip);
-	assert.deepEqual(fitName("", 540), { px: 40, clip: false });
+	assert.ok(mid.px < 34 && mid.px >= 18 && !mid.clip);
+	assert.deepEqual(fitName("", 540), { px: 34, clip: false });
 	const plain = fitName("Sakuramoto Chiyuki the Long Named", 520);
 	const bold = fitName("<b>Sakuramoto Chiyuki the Long Named</b>", 520);
 	assert.ok(bold.px < plain.px);
@@ -130,7 +138,6 @@ test("peerAvg parses every attachB19AccAvg format into one line", () => {
 	});
 	assert.equal(peerAvg("BAvg: 99.5%", 99)?.dir, "down");
 	assert.equal(peerAvg("BAvg: 99%", 99)?.dir, "up");
-	// A bare number is accepted too
 	assert.equal(peerAvg(98.5, 99)?.text, "98.5000%");
 	assert.deepEqual(peerAvg("Top 12.34% / 5.67%", 99), {
 		dir: "",
@@ -463,7 +470,6 @@ test("analysisView sizes bars in px and pads sparse histograms", () => {
 		{ hasPhi: false, copy: en, t: enT },
 	);
 	assert.ok(sparse);
-	// Padded to the 30 rows the x30 table holds above the Overflow line
 	assert.equal(sparse.bars.length, 30);
 	assert.deepEqual(
 		sparse.bars.slice(0, 3).map((b) => [b.cls, b.label, b.h]),
@@ -780,4 +786,53 @@ test("prepareTable for ct30 names the gap column and shows the count chip", () =
 	);
 	assert.equal(b30.copy.colRks, "RKS");
 	assert.deepEqual(b30.items, [{ type: "note", text: en.noRows }]);
+});
+
+test("rowHeight and rankNumPx follow the row density", () => {
+	assert.equal(rowHeight({ lines: ["a"], px: 21, clip: false }, "roomy"), 101);
+	assert.equal(
+		rowHeight({ lines: ["a", "b"], px: 21, clip: false }, "roomy"),
+		25 + 2 * 25 + 34,
+	);
+	assert.equal(rowHeight({ lines: ["a"], px: 19, clip: false }, "dense"), 64);
+	assert.equal(
+		rowHeight({ lines: ["a", "b"], px: 19, clip: false }, "dense"),
+		8 + 2 * 23 + 26,
+	);
+	assert.equal(rankNumPx("7"), 44);
+	assert.equal(rankNumPx("128"), 32);
+	assert.equal(rankNumPx("7", "dense"), DENSITY.dense.rank.wide);
+	assert.equal(rankNumPx("128", "dense"), DENSITY.dense.rank.long);
+});
+
+test("prepareTable switches to dense rows only when roomy rows would lose 2x paint", () => {
+	assert.ok(1200 * 2 * TABLE_H.sharpMax * 2 <= 16 << 20);
+	const save = (count: number) => ({
+		cardKind: "b30",
+		phi: [100, 101, 102].map((i) => chart(i, { acc: 100, score: 1e6 })),
+		b19_list: Array.from({ length: count }, (_, i) => chart(i)),
+		gameuser: { rks: 16 },
+	});
+	const small = prepareTable(save(10), { kind: "b30", locale: "en" });
+	assert.equal(small.density, "roomy");
+	assert.ok(tableHeight(small) <= TABLE_H.sharpMax);
+	assert.equal(rowsOf(small.items)[0]!.rowH, DENSITY.roomy.row);
+	const full = prepareTable(save(33), { kind: "b30", locale: "en" });
+	assert.equal(full.density, "dense");
+	assert.ok(tableHeight(full) <= TABLE_H.sharpMax);
+	const rows = rowsOf(full.items);
+	assert.ok(rows.every((r) => r.rowH >= DENSITY.dense.row));
+	assert.equal(rows[0]!.rankPx, DENSITY.dense.rank.wide);
+	assert.equal(rows[0]!.titlePx, DENSITY.dense.titleMax);
+	assert.equal(Math.max(...rows.map((r) => r.bar)), 100);
+	const huge = prepareTable(save(99), { kind: "b30", locale: "en" });
+	assert.equal(huge.density, "roomy");
+});
+
+test("eyebrow upper-cases the card title except the x30 name", () => {
+	assert.equal(eyebrow(en, "b30"), "BEST 30 · RANKING SCORE");
+	assert.equal(
+		eyebrow(tableCopy("zh"), "x30"),
+		`${tableCopy("zh").title.x30} · RKS`,
+	);
 });

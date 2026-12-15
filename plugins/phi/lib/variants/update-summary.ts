@@ -649,25 +649,25 @@ export function sparkline(pts: LinePt[], from = 0, w = SPARK_W, h = SPARK_H) {
 	const out = [
 		`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`,
 		`<defs><linearGradient id="usSpark" x1="0" y1="0" x2="0" y2="1">`,
-		`<stop offset="0" stop-color="#62d2ff" stop-opacity="0.3"/>`,
-		`<stop offset="1" stop-color="#62d2ff" stop-opacity="0"/></linearGradient></defs>`,
+		`<stop offset="0" stop-color="#efeff5" stop-opacity="0.14"/>`,
+		`<stop offset="1" stop-color="#efeff5" stop-opacity="0"/></linearGradient></defs>`,
 		`<path d="${line} L${f(ex)} ${h} L${f(ax)} ${h} Z" fill="url(#usSpark)"/>`,
 	];
 	if (lead)
 		out.push(
-			`<path d="M${f(ax)} 0 L${f(ax)} ${h}" stroke="#62d2ff" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="2 2"/>`,
-			`<path d="M${f(padX)} ${f(toY(lead.y))} L${f(ax)} ${f(ay)}" fill="none" stroke="#62d2ff" stroke-opacity="0.4" stroke-width="1.4" ${stroke}/>`,
+			`<path d="M${f(ax)} 0 L${f(ax)} ${h}" stroke="#9a97b2" stroke-opacity="0.5" stroke-width="1" stroke-dasharray="2 2"/>`,
+			`<path d="M${f(padX)} ${f(toY(lead.y))} L${f(ax)} ${f(ay)}" fill="none" stroke="#9a97b2" stroke-opacity="0.6" stroke-width="1.4" ${stroke}/>`,
 		);
 	out.push(
-		`<path d="${line}" fill="none" stroke="#62d2ff" stroke-width="1.8" ${stroke}/>`,
+		`<path d="${line}" fill="none" stroke="#efeff5" stroke-width="1.8" ${stroke}/>`,
 	);
 	if (lead)
 		out.push(
-			`<circle cx="${f(ax)}" cy="${f(ay)}" r="2.4" fill="#0a1018" stroke="#62d2ff" stroke-width="1.3"/>`,
+			`<circle cx="${f(ax)}" cy="${f(ay)}" r="2.4" fill="#1c1c24" stroke="#9a97b2" stroke-width="1.3"/>`,
 		);
 	out.push(
-		`<circle cx="${f(ex)}" cy="${f(ey)}" r="4.6" fill="#62d2ff" fill-opacity="0.25"/>`,
-		`<circle cx="${f(ex)}" cy="${f(ey)}" r="2.4" fill="#ffffff"/></svg>`,
+		`<circle cx="${f(ex)}" cy="${f(ey)}" r="4.6" fill="#efeff5" fill-opacity="0.18"/>`,
+		`<circle cx="${f(ex)}" cy="${f(ey)}" r="2.4" fill="#efeff5"/></svg>`,
 	);
 	return out.join("");
 }
@@ -679,14 +679,14 @@ export function syncBars(totals: number[], w = SPARK_W, h = SPARK_H) {
 	const max = Math.max(...list, 1);
 	const gap = list.length > 12 ? 2 : 5;
 	const bw = Math.min(BAR_W, (w - gap * (list.length - 1)) / list.length);
-	const slant = Math.min(2.5, bw / 3);
+	const slant = 0;
 	const base = h - 1;
 	const f = (v: number) => v.toFixed(2);
 	const bars = list.map((n, i) => {
 		const x = i * (bw + gap);
 		const top = base - Math.max(2, (Math.max(0, n) / max) * (base - 2));
 		const last = i === list.length - 1;
-		return `<path d="M${f(x + slant)} ${f(top)} L${f(x + bw)} ${f(top)} L${f(x + bw - slant)} ${base} L${f(x)} ${base} Z" fill="#62d2ff" fill-opacity="${last ? 1 : 0.45}"/>`;
+		return `<path d="M${f(x + slant)} ${f(top)} L${f(x + bw)} ${f(top)} L${f(x + bw - slant)} ${base} L${f(x)} ${base} Z" fill="#efeff5" fill-opacity="${last ? 1 : 0.3}"/>`;
 	});
 	return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><path d="M0 ${base + 0.5} L${w} ${base + 0.5}" stroke="#ffffff" stroke-opacity="0.12" stroke-width="1"/>${bars.join("")}</svg>`;
 }

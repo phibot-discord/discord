@@ -4,6 +4,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { textEm } from "../text-fit.ts";
 import {
+	barFill,
+	barRange,
 	clipLine,
 	fitTip,
 	graphemeEm,
@@ -11,6 +13,7 @@ import {
 	isEmojiImage,
 	lineEm,
 	pickTip,
+	pushTier,
 	rankLines,
 	rankParts,
 	wrapLines,
@@ -37,7 +40,6 @@ test("isEmojiImage follows Takumi's extractEmojis test", () => {
 		"👨\u200D👩\u200D👧",
 	])
 		assert.equal(isEmojiImage(g), true, g);
-	// Text-style pictographs stay glyphs: no emoji presentation, or U+FE0E
 	for (const g of ["♪", "↗", "©", "⬇\uFE0E", "→", "啊", "a"])
 		assert.equal(isEmojiImage(g), false, g);
 });
@@ -48,7 +50,6 @@ test("lineEm counts emoji as 1.15 em images and selectors as nothing", () => {
 	assert.equal(graphemeEm("♪"), 1);
 	assert.equal(lineEm("abc"), textEm("abc"));
 	assert.ok(Math.abs(lineEm("啊🤪") - 2.15) < 1e-9);
-	// text-fit alone counts the variation selector as a full em
 	assert.ok(textEm("⬇\uFE0F") > lineEm("⬇\uFE0F"));
 });
 
@@ -192,4 +193,20 @@ test("a ±0.05 badge set to the place or the share keeps only that half", () => 
 		pos: "",
 		of: "",
 	});
+});
+
+test("barFill spreads bars across the card's own RKS range and pushTier buckets push targets", () => {
+	const { lo, hi } = barRange([17.2, 16.2, 0, 16.7]);
+	assert.deepEqual({ lo, hi }, { lo: 16.2, hi: 17.2 });
+	assert.equal(barFill(17.2, lo, hi), 100);
+	assert.equal(barFill(16.2, lo, hi), 10);
+	assert.equal(barFill(16.7, lo, hi), 55);
+	assert.equal(barFill(0, lo, hi), 0);
+	assert.equal(barFill(-1, lo, hi), 0);
+	assert.equal(barFill(16.5, 16.5, 16.5), 100);
+	assert.deepEqual(barRange([0, 0]), { lo: 0, hi: 0 });
+	assert.equal(barFill(16.5, 0, 0), 0);
+	assert.equal(pushTier("99.4000%"), "easy");
+	assert.equal(pushTier("99.8000%"), "mid");
+	assert.equal(pushTier("99.9500%"), "hard");
 });

@@ -7,9 +7,9 @@
 	<div class="sc-bgshade"></div>
 
 	<div class="sc-top">
-		<div class="sc-eyebrow"><div class="sc-mark"></div><p>{{sc.vt.eyebrow}}</p></div>
-		<div class="sc-player">
-			{{if sc.player.avatar}}<img class="sc-avatar" src="{{_res_path}}html/avatar/{{sc.player.avatar}}.png" alt="">{{/if}}
+		<p class="sc-eyebrow">{{sc.vt.eyebrow}}</p>
+		<div class="sc-player{{if !sc.player.avatarSrc && !sc.player.avatar}} sc-player-plain{{/if}}">
+			{{if sc.player.avatarSrc}}<img class="sc-avatar" src="{{sc.player.avatarSrc}}" alt="">{{else if sc.player.avatar}}<img class="sc-avatar" src="{{_res_path}}html/avatar/{{sc.player.avatar}}.png" alt="">{{/if}}
 			<div class="sc-player-t">
 				<p class="sc-player-n">{{sc.player.name}}</p>
 				{{if sc.player.rks}}<p class="sc-player-r">RKS {{sc.player.rks}}</p>{{/if}}
@@ -24,20 +24,22 @@
 			<div class="sc-title">
 				{{each sc.head.title.lines line}}<p style="font-size:{{sc.head.title.px}}px;">{{line}}</p>{{/each}}
 			</div>
-			<div class="sc-credit"><p class="sc-credit-k">{{sc.vt.composer}}</p><p class="sc-credit-v">{{sc.head.composer}}</p></div>
-			{{if sc.head.charter}}<div class="sc-credit"><p class="sc-credit-k">{{sc.vt.charter}}</p><p class="sc-credit-v">{{sc.head.charter}}</p></div>{{/if}}
-			{{if sc.head.illustrator}}<div class="sc-credit"><p class="sc-credit-k">{{sc.vt.illustrator}}</p><p class="sc-credit-v">{{sc.head.illustrator}}</p></div>{{/if}}
+			<div class="sc-credits">
+				<div class="sc-credit"><p class="sc-credit-k">{{sc.vt.composer}}</p><p class="sc-credit-v">{{sc.head.composer}}</p></div>
+				{{if sc.head.charter}}<div class="sc-credit"><p class="sc-credit-k">{{sc.vt.charter}}</p><p class="sc-credit-v">{{sc.head.charter}}</p></div>{{/if}}
+				{{if sc.head.illustrator}}<div class="sc-credit"><p class="sc-credit-k">{{sc.vt.illustrator}}</p><p class="sc-credit-v">{{sc.head.illustrator}}</p></div>{{/if}}
+			</div>
 			{{if sc.head.notes}}
 			<div class="sc-notes">
 				<p class="sc-notes-n">{{sc.head.notes}}</p>
-				{{each sc.head.kinds kind}}<p class="sc-notes-k">{{kind.k}} {{kind.n}}</p>{{/each}}
+				{{each sc.head.kinds kind}}<div class="sc-notes-k"><p class="sc-notes-kk">{{kind.k}}</p><p class="sc-notes-kn">{{kind.n}}</p></div>{{/each}}
 			</div>
 			{{/if}}
 		</div>
 	</div>
 
-	<div class="sc-sec">
-		<div class="sc-sec-h"><div class="sc-mark"></div><p class="sc-sec-t">{{sc.vt.record}}</p></div>
+	<div class="sc-sec sc-sec-rec">
+		<div class="sc-sec-h"><p class="sc-sec-t">{{sc.vt.record}}</p></div>
 		{{if sc.record}}
 		<div class="sc-rec">
 			<div class="sc-grade">{{if sc.record.rating}}<img src="{{_imgPath}}{{sc.record.rating}}.png" alt="">{{/if}}</div>
@@ -45,13 +47,15 @@
 				<p class="sc-k">{{sc.vt.score}}</p>
 				<p class="sc-score">{{sc.record.score}}</p>
 			</div>
-			<div class="sc-rec-col sc-rec-acc">
-				<p class="sc-k">{{sc.vt.acc}}</p>
-				<p class="sc-acc">{{sc.record.acc}}</p>
-			</div>
-			<div class="sc-rec-col sc-rec-rks">
-				<p class="sc-k">{{sc.vt.chartRks}}</p>
-				<p class="sc-rks">{{sc.record.rks}}</p>
+			<div class="sc-rec-side">
+				<div class="sc-rec-col">
+					<p class="sc-k">{{sc.vt.acc}}</p>
+					<p class="sc-acc">{{sc.record.acc}}</p>
+				</div>
+				<div class="sc-rec-col">
+					<p class="sc-k">{{sc.vt.chartRks}}</p>
+					<p class="sc-rks">{{sc.record.rks}}</p>
+				</div>
 			</div>
 			{{if sc.record.badge}}<div class="sc-badge sc-badge-{{sc.record.badge}}"><p>{{sc.record.badge}}</p></div>{{/if}}
 		</div>
@@ -64,10 +68,10 @@
 	</div>
 
 	<div class="sc-sec">
-		<div class="sc-sec-h"><div class="sc-mark"></div><p class="sc-sec-t">{{sc.vt.standing}}</p><p class="sc-sec-m">{{sc.vt.standingMeta}}</p></div>
+		<div class="sc-sec-h"><p class="sc-sec-t">{{sc.vt.standing}}</p><p class="sc-sec-m">{{sc.vt.standingMeta}}</p></div>
 		<div class="sc-tiles">
-			{{each sc.tiles tile}}
-			<div class="sc-tile{{if tile.ap}} sc-tile-ap{{/if}}{{if !tile.ok}} sc-tile-off{{/if}}">
+			{{each sc.tiles tile i}}
+			<div class="sc-tile{{if i}} sc-tile-next{{/if}}{{if tile.ap}} sc-tile-ap{{/if}}{{if !tile.ok}} sc-tile-off{{/if}}">
 				<p class="sc-k">{{tile.label}}</p>
 				<div class="sc-pos">
 					<p class="sc-pos-n" style="font-size:{{tile.posPx}}px;">{{tile.pos}}</p>
@@ -82,7 +86,7 @@
 	</div>
 
 	<div class="sc-sec">
-		<div class="sc-sec-h"><div class="sc-mark"></div><p class="sc-sec-t">{{sc.vt.dist}}</p>{{if sc.dist.meta}}<p class="sc-sec-m">{{sc.dist.meta}}</p>{{/if}}</div>
+		<div class="sc-sec-h"><p class="sc-sec-t">{{sc.vt.dist}}</p>{{if sc.dist.meta}}<p class="sc-sec-m">{{sc.dist.meta}}</p>{{/if}}</div>
 		{{if sc.dist.ok}}
 		<div class="sc-panel sc-dist">
 			<div class="sc-plot" style="width:{{sc.dist.plotW}}px;">
@@ -103,6 +107,7 @@
 				</div>
 			</div>
 			{{if sc.dist.below}}<p class="sc-dist-below">{{sc.dist.below}}</p>{{/if}}
+			<div class="sc-rule"></div>
 			<p class="sc-k sc-strip-k">{{sc.vt.field}}</p>
 			<div class="sc-strip-wrap">
 				{{if sc.dist.strip.marker}}
@@ -126,7 +131,7 @@
 	</div>
 
 	<div class="sc-sec">
-		<div class="sc-sec-h"><div class="sc-mark"></div><p class="sc-sec-t">{{sc.vt.counts}}</p></div>
+		<div class="sc-sec-h"><p class="sc-sec-t">{{sc.vt.counts}}</p></div>
 		{{if sc.counts.ok}}
 		<div class="sc-counts">
 			<div class="sc-count">
@@ -154,23 +159,25 @@
 
 	{{if sc.levels.length > 1}}
 	<div class="sc-sec">
-		<div class="sc-sec-h"><div class="sc-mark"></div><p class="sc-sec-t">{{sc.vt.levels}}</p></div>
-		<div class="sc-lv-head">
-			<p class="sc-lv-c1">{{sc.vt.colLevel}}</p>
-			<p class="sc-lv-c2">{{sc.vt.colScore}}</p>
-			<p class="sc-lv-c3">{{sc.vt.colAcc}}</p>
-			<p class="sc-lv-c4">{{sc.vt.colPos}}</p>
-			<p class="sc-lv-c5">{{sc.vt.colAp}}</p>
+		<div class="sc-sec-h"><p class="sc-sec-t">{{sc.vt.levels}}</p></div>
+		<div class="sc-levels">
+			<div class="sc-lv-head">
+				<p class="sc-lv-c1">{{sc.vt.colLevel}}</p>
+				<p class="sc-lv-c2">{{sc.vt.colScore}}</p>
+				<p class="sc-lv-c3">{{sc.vt.colAcc}}</p>
+				<p class="sc-lv-c4">{{sc.vt.colPos}}</p>
+				<p class="sc-lv-c5">{{sc.vt.colAp}}</p>
+			</div>
+			{{each sc.levels lv}}
+			<div class="sc-lv{{if lv.current}} sc-lv-cur{{/if}}{{if !lv.played}} sc-lv-none{{/if}}">
+				<div class="sc-lv-c1"><div class="sc-chip sc-chip-s sc-chip-{{lv.cls}}"><p>{{lv.rank}}</p><p class="sc-chip-lv">{{lv.constant}}</p></div></div>
+				<div class="sc-lv-c2"><div class="sc-lv-gradebox">{{if lv.rating}}<img class="sc-lv-grade" src="{{_imgPath}}{{lv.rating}}.png" alt="">{{/if}}</div><p>{{lv.score}}</p></div>
+				<p class="sc-lv-c3">{{lv.acc}}</p>
+				<div class="sc-lv-c4"><p class="sc-lv-pos{{if lv.pos === '—'}} sc-lv-dim{{/if}}">{{lv.pos}}</p>{{if lv.pct}}<p class="sc-lv-pct{{if lv.pct.indexOf('AP') === 0}} sc-lv-pct-ap{{/if}}">{{lv.pct}}</p>{{/if}}</div>
+				<p class="sc-lv-c5{{if lv.ap === '—'}} sc-lv-dim{{/if}}">{{lv.ap}}</p>
+			</div>
+			{{/each}}
 		</div>
-		{{each sc.levels lv}}
-		<div class="sc-lv{{if lv.current}} sc-lv-cur{{/if}}{{if !lv.played}} sc-lv-none{{/if}}">
-			<div class="sc-lv-c1"><div class="sc-chip sc-chip-s sc-chip-{{lv.cls}}"><p>{{lv.rank}}</p><p class="sc-chip-lv">{{lv.constant}}</p></div></div>
-			<div class="sc-lv-c2">{{if lv.rating}}<img class="sc-lv-grade" src="{{_imgPath}}{{lv.rating}}.png" alt="">{{/if}}<p>{{lv.score}}</p></div>
-			<p class="sc-lv-c3">{{lv.acc}}</p>
-			<div class="sc-lv-c4"><p class="sc-lv-pos">{{lv.pos}}</p>{{if lv.pct}}<p class="sc-lv-pct">{{lv.pct}}</p>{{/if}}</div>
-			<p class="sc-lv-c5">{{lv.ap}}</p>
-		</div>
-		{{/each}}
 	</div>
 	{{/if}}
 

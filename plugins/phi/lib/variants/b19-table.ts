@@ -3,12 +3,16 @@ import { fCompute } from "../fcompute.ts";
 import { escapeHtml } from "../html.ts";
 import { fitEm, splitTwoLines, textEm } from "../text-fit.ts";
 import {
+	barFill,
+	barRange,
 	type FittedTip,
 	fitTip,
 	pickTip,
+	pushTier,
 	type RankParts,
 	rankLines,
 } from "./b19-common.ts";
+import { splitTitle } from "./b19-portrait.ts";
 import {
 	type FittedRank,
 	fitRankLine,
@@ -22,35 +26,70 @@ import {
 } from "./shared.ts";
 import type { CardData, CardVariant, VariantContext } from "./types.ts";
 
-export { paddedScore, richTextLines, truncateEm };
+export { paddedScore, pushTier, richTextLines, truncateEm };
 
 const WIDTH = 1200;
 
-// Song column (326 / 440 px in b19-table.css) with and without the push column, less ~3% text-fit slack
-export const TITLE_W = { push: 316, wide: 428 };
-const TITLE_MAX_PX = 18;
-const TITLE_ONE_LINE_MIN_PX = 14;
-const TITLE_MIN_PX = 12;
-// ~544 px beside the C / FC / Phi table, less slack; without it badges and a long data size can claim 300 px
-const NAME_W = { stats: 520, wide: 580 };
-const NAME_MAX_PX = 40;
-const NAME_MIN_PX = 16;
-// 820 px in b19-table.css, less slack
-const TIP_W = 800;
+export const TITLE_W = { push: 376, wide: 500 };
+export type Density = "roomy" | "dense";
+export const DENSITY = {
+	roomy: {
+		titleMax: 21,
+		oneLineMin: 17,
+		titleMin: 14,
+		rank: { wide: 44, long: 32 },
+		pad: 25,
+		meta: 34,
+		row: 101,
+	},
+	dense: {
+		titleMax: 19,
+		oneLineMin: 15,
+		titleMin: 13,
+		rank: { wide: 34, long: 26 },
+		pad: 8,
+		meta: 26,
+		row: 64,
+	},
+} as const;
+const TITLE_LH = 1.2;
+export const TABLE_H = {
+	sharpMax: 3480,
+	top: 44,
+	mast: 26,
+	hero: 138,
+	by: 84,
+	desc: 36,
+	ledgerTop: 36,
+	cols: 40,
+	sec: 58,
+	secFirst: 42,
+	note: 58,
+	analysis: 408,
+	foot: 136,
+	slack: 24,
+};
+export const HERO = {
+	contentW: 1104,
+	avatar: 76,
+	rule: 41,
+	badge: 76,
+	dataIcon: 30,
+	dataPx: 16,
+	nameMinW: 200,
+};
+const NAME_MAX_PX = 34;
+const NAME_MULTI_PX = 24;
+const NAME_MIN_PX = 18;
+const TIP_W = 700;
 const TIP_PX = [15, 14, 13];
-// Under the acc (106 px) and score (96 px) cells and their 14 px gap, less slack
 const RANK_W = 204;
 const RANK_PX = [12, 11, 10];
-// The ±0.05 line beside it: under the RKS (92 px) and push (100 px) cells and their gap, less slack
 const RANK_SIDE_W = 196;
-// The .tbl-rank-tag / -of / -pct margins
 const RANK_GAP = { tag: 5, of: 4, pct: 8 };
-// See .tbl-hist in b19-table.css
 export const HIST = { plotH: 180, gutter: 56, fullW: 1104, tagsW: 640 };
 const TAG_LIST_MAX = 5;
-// 440 px panel, two columns, less slack
 const TAG_NAME_W = 124;
-// 106 px cell, less slack
 const AVG_W = 104;
 const AVG_MAX_PX = 12;
 const AVG_MIN_PX = 10;
@@ -58,6 +97,7 @@ const AVG_MIN_PX = 10;
 const COPY = {
 	en: {
 		title: { b30: "Best 30", x30: "x30", fc30: "FC30", ct30: "CT30" },
+		rksEyebrow: "Ranking score",
 		desc: {
 			b30: "3 Phi charts + Best 27 make up your RKS",
 			x30: "",
@@ -87,6 +127,11 @@ const COPY = {
 		bandPhiDesc: "Your best All Perfect charts",
 		bandBest: "Best 27",
 		bandBestDesc: "Highest single-chart RKS",
+		phiraDesc: "Best 20 + Recent 10 make up your Phira RKS",
+		bandBest20: "Best 20 · B1–B20",
+		bandBest20Desc: "Highest single-chart RKS",
+		bandRecent10: "Recent 10 · R1–R10",
+		bandRecent10Desc: "Recent ranked plays counted in RKS",
 		emptyPhi: "No Phi chart yet",
 		overflow: "Overflow",
 		overflowB30: "Not counted toward RKS",
@@ -103,6 +148,7 @@ const COPY = {
 	},
 	zh: {
 		title: { b30: "Best 30 成绩", x30: "性30", fc30: "FC30", ct30: "越30" },
+		rksEyebrow: "RKS",
 		desc: {
 			b30: "3 个 Phi 谱面 + 最佳 27 构成你的 RKS",
 			x30: "",
@@ -132,6 +178,11 @@ const COPY = {
 		bandPhiDesc: "最高的 AP 谱面",
 		bandBest: "Best 27",
 		bandBestDesc: "单曲 RKS 最高的 27 张",
+		phiraDesc: "最佳 20 + 最近 10 构成你的 Phira RKS",
+		bandBest20: "Best 20 · B1–B20",
+		bandBest20Desc: "单曲 RKS 最高的 20 张",
+		bandRecent10: "Recent 10 · R1–R10",
+		bandRecent10Desc: "计入 RKS 的近期排名成绩",
 		emptyPhi: "暂无 Phi 谱面",
 		overflow: "溢出",
 		overflowB30: "不计入 RKS",
@@ -148,6 +199,7 @@ const COPY = {
 	},
 	ja: {
 		title: { b30: "Best 30", x30: "x30", fc30: "FC30", ct30: "CT30" },
+		rksEyebrow: "RKS",
 		desc: {
 			b30: "Phi 3 譜面 + Best 27 で RKS が決まります",
 			x30: "",
@@ -177,6 +229,11 @@ const COPY = {
 		bandPhiDesc: "最高の AP 譜面",
 		bandBest: "Best 27",
 		bandBestDesc: "譜面別 RKS の上位",
+		phiraDesc: "Best 20 + Recent 10 で Phira RKS が決まります",
+		bandBest20: "Best 20 · B1–B20",
+		bandBest20Desc: "譜面別 RKS の上位 20 譜面",
+		bandRecent10: "Recent 10 · R1–R10",
+		bandRecent10Desc: "RKS に含まれる最近のランク記録",
 		emptyPhi: "Phi 譜面はまだありません",
 		overflow: "枠外",
 		overflowB30: "RKS に含まれない",
@@ -214,27 +271,47 @@ type LooseRow = {
 	accRank?: unknown;
 	accRanks?: unknown;
 	cross?: unknown;
+	poolKind?: unknown;
+	slotLabel?: unknown;
+	num?: unknown;
 };
 
 export type FittedTitle = { lines: string[]; px: number; clip: boolean };
 
-export function fitTitle(title: string, widthPx: number): FittedTitle {
+export function fitTitle(
+	title: string,
+	widthPx: number,
+	density: Density = "roomy",
+): FittedTitle {
+	const d = DENSITY[density];
 	const text = title.trim() || "—";
-	const one = fitEm(textEm(text), widthPx, TITLE_MAX_PX);
-	if (one >= TITLE_ONE_LINE_MIN_PX)
-		return { lines: [text], px: one, clip: false };
-	const [a, b] = splitTwoLines(text);
+	const one = fitEm(textEm(text), widthPx, d.titleMax);
+	if (one >= d.oneLineMin) return { lines: [text], px: one, clip: false };
+	const phrase = splitTitle(text, widthPx / d.titleMax);
+	const [a, b] = phrase[1] ? phrase : splitTwoLines(text);
 	if (!b)
 		return {
 			lines: [text],
-			px: Math.max(one, TITLE_MIN_PX),
-			clip: one < TITLE_MIN_PX,
+			px: Math.max(one, d.titleMin),
+			clip: one < d.titleMin,
 		};
-	const two = fitEm(Math.max(textEm(a), textEm(b)), widthPx, TITLE_MAX_PX);
-	if (two >= TITLE_MIN_PX) return { lines: [a, b], px: two, clip: false };
-	// Last resort: two wrapped lines at the minimum size, ending in "…"
-	const budget = (widthPx / TITLE_MIN_PX) * 1.85;
-	return { lines: [truncateEm(text, budget)], px: TITLE_MIN_PX, clip: true };
+	const two = fitEm(Math.max(textEm(a), textEm(b)), widthPx, d.titleMax);
+	if (two >= d.titleMin) return { lines: [a, b], px: two, clip: false };
+	const budget = (widthPx / d.titleMin) * 1.85;
+	return { lines: [truncateEm(text, budget)], px: d.titleMin, clip: true };
+}
+
+export function titleLh(px: number): number {
+	return Math.round(px * TITLE_LH);
+}
+
+export function rowHeight(
+	title: { lines: string[]; px: number; clip: boolean },
+	density: Density,
+): number {
+	const d = DENSITY[density];
+	const lines = title.clip ? 2 : title.lines.length;
+	return Math.max(d.row, d.pad + lines * titleLh(title.px) + d.meta);
 }
 
 export function fitName(
@@ -243,13 +320,24 @@ export function fitName(
 ): { px: number; clip: boolean } {
 	const lines = richTextLines(html);
 	if (!lines.length) return { px: NAME_MAX_PX, clip: false };
-	const max = lines.length > 1 ? 28 : NAME_MAX_PX;
-	// <b> is synthesized bold, ~10% wider than text-fit's regular widths
+	const max = lines.length > 1 ? NAME_MULTI_PX : NAME_MAX_PX;
 	const bold = /<b>/i.test(html) ? 1.1 : 1;
 	const px = fitEm(Math.max(...lines.map(textEm)) * bold, widthPx, max);
 	return px < NAME_MIN_PX
 		? { px: NAME_MIN_PX, clip: true }
 		: { px, clip: false };
+}
+
+export function nameWidth(opts: {
+	challenge: boolean;
+	dataText: string;
+}): number {
+	const h = HERO;
+	const data = opts.dataText
+		? h.rule + h.dataIcon + Math.ceil(textEm(opts.dataText) * h.dataPx * 1.1)
+		: 0;
+	const badge = opts.challenge ? h.rule + h.badge : 0;
+	return Math.max(h.nameMinW, h.contentW - h.avatar - badge - data);
 }
 
 export type PeerAvg = {
@@ -318,15 +406,7 @@ export function avgLabel(
 export type TableRank = FittedRank;
 
 export function fitRank(parts: RankParts, widthPx = RANK_W): TableRank {
-	// The position is bold: ~10% wider than text-fit's regular widths
 	return fitRankLine(parts, widthPx, RANK_PX, RANK_GAP, 1.1);
-}
-
-// Coarser than save.ts suggestType
-export function pushTier(push: string): "easy" | "mid" | "hard" | "" {
-	const value = Number.parseFloat(push);
-	if (!Number.isFinite(value)) return "";
-	return value < 99.5 ? "easy" : value < 99.85 ? "mid" : "hard";
 }
 
 export function chipTexts(chips: unknown): string[] {
@@ -339,10 +419,14 @@ export type TableRow = {
 	cls: string;
 	rankPre: string;
 	rankNum: string;
+	rankPx: number;
+	bar: number;
+	rowH: number;
 	empty: boolean;
 	ill: string;
 	lines: string[];
 	titlePx: number;
+	titleLh: number;
 	titleClip: boolean;
 	level: string;
 	lv: string;
@@ -376,12 +460,15 @@ function songRow(
 		zebra: boolean;
 		titleW: number;
 		noPush: string;
+		density: Density;
+		rankPre?: string;
+		rankNum?: string;
 	},
 ): TableRow {
 	const rank = str(row.rank);
 	const acc = num(row.acc);
 	const score = paddedScore(row.score);
-	const title = fitTitle(str(row.song), opts.titleW);
+	const title = fitTitle(str(row.song), opts.titleW, opts.density);
 	const suggest = str(row.suggest).trim();
 	const pushable = /^\d+(?:\.\d+)?%$/.test(suggest);
 	const grade = str(row.Rating);
@@ -393,15 +480,20 @@ function songRow(
 	]
 		.filter(Boolean)
 		.join(" ");
+	const rankNum = opts.rankNum ?? String(opts.index + 1);
 	return {
 		type: "row",
 		cls,
-		rankPre: opts.phi ? "P" : "#",
-		rankNum: String(opts.index + 1),
+		rankPre: opts.rankPre ?? (opts.phi ? "P" : "#"),
+		rankNum,
+		rankPx: rankNumPx(rankNum, opts.density),
+		bar: num(row.rks),
+		rowH: rowHeight(title, opts.density),
 		empty: false,
 		ill: str(row.illustration),
 		lines: title.lines,
 		titlePx: title.px,
+		titleLh: titleLh(title.px),
 		titleClip: title.clip,
 		level: rank || "?",
 		lv: levelClass(rank),
@@ -424,16 +516,37 @@ function songRow(
 	};
 }
 
-function emptyPhiRow(index: number, zebra: boolean, label: string): TableRow {
+export function rankNumPx(rankNum: string, density: Density = "roomy"): number {
+	const px = DENSITY[density].rank;
+	return rankNum.length > 2 ? px.long : px.wide;
+}
+
+export function rksBars(items: TableItem[]): void {
+	const rows = items.filter((it): it is TableRow => it.type === "row");
+	const { lo, hi } = barRange(rows.map((r) => r.bar));
+	for (const r of rows) r.bar = barFill(r.bar, lo, hi);
+}
+
+function emptyPhiRow(
+	index: number,
+	zebra: boolean,
+	label: string,
+	density: Density,
+): TableRow {
+	const px = density === "dense" ? 15 : 16;
 	return {
 		type: "row",
 		cls: `is-phi is-empty${zebra ? " is-alt" : ""}`,
 		rankPre: "P",
 		rankNum: String(index + 1),
+		rankPx: rankNumPx("1", density),
+		bar: 0,
+		rowH: DENSITY[density].row,
 		empty: true,
 		ill: "",
 		lines: [label],
-		titlePx: 16,
+		titlePx: px,
+		titleLh: titleLh(px),
 		titleClip: false,
 		level: "",
 		lv: "none",
@@ -451,11 +564,12 @@ function emptyPhiRow(index: number, zebra: boolean, label: string): TableRow {
 }
 
 export function tableItems(
-	data: { phi?: unknown; b19_list?: unknown },
+	data: { phi?: unknown; b19_list?: unknown; poolMode?: unknown },
 	kind: TableKind,
 	copy: TableCopy,
 	noPush: string,
 	noRows = copy.noRows,
+	density: Density = "roomy",
 ): {
 	items: TableItem[];
 	rows: LooseRow[];
@@ -463,16 +577,111 @@ export function tableItems(
 	mainCount: number;
 } {
 	const crossList = kind === "ct30";
-	const hasPhi = kind === "b30" && Array.isArray(data.phi);
+	const phiraPool = kind === "b30" && data.poolMode === "phira";
+	const hasPhi = !phiraPool && kind === "b30" && Array.isArray(data.phi);
 	const hasPush = kind === "b30" || crossList;
 	const titleW = hasPush ? TITLE_W.push : TITLE_W.wide;
 	const phi = hasPhi ? (data.phi as unknown[]).slice(0, 3) : [];
 	const best = (Array.isArray(data.b19_list) ? data.b19_list : []).filter(
 		(r): r is LooseRow => Boolean(r && typeof r === "object"),
 	);
-	const cutoff = crossList ? Number.POSITIVE_INFINITY : hasPhi ? 27 : 30;
 	const items: TableItem[] = [];
 	const rows: LooseRow[] = [];
+	if (phiraPool) {
+		const bestRows = best.filter((r) => r.poolKind === "best");
+		const recentRows = best.filter((r) => r.poolKind === "recent");
+		const overRows = best.filter(
+			(r) => r.poolKind !== "best" && r.poolKind !== "recent",
+		);
+		items.push({
+			type: "band",
+			cls: "is-best",
+			label: copy.bandBest20,
+			desc: copy.bandBest20Desc,
+		});
+		bestRows.forEach((row, i) => {
+			rows.push(row);
+			items.push(
+				songRow(row, {
+					phi: false,
+					index: i,
+					over: false,
+					zebra: i % 2 === 1,
+					titleW,
+					noPush,
+					density,
+					rankPre: "B",
+					rankNum: String(i + 1),
+				}),
+			);
+		});
+		if (!bestRows.length) items.push({ type: "note", text: noRows });
+		else if (bestRows.length < 20)
+			items.push({
+				type: "note",
+				text: fill(copy.filled, { n: bestRows.length, cap: 20 }),
+			});
+		items.push({
+			type: "band",
+			cls: "is-phi",
+			label: copy.bandRecent10,
+			desc: copy.bandRecent10Desc,
+		});
+		recentRows.forEach((row, i) => {
+			rows.push(row);
+			items.push(
+				songRow(row, {
+					phi: true,
+					index: i,
+					over: false,
+					zebra: i % 2 === 1,
+					titleW,
+					noPush,
+					density,
+					rankPre: "R",
+					rankNum: String(i + 1),
+				}),
+			);
+		});
+		if (!recentRows.length) items.push({ type: "note", text: noRows });
+		else if (recentRows.length < 10)
+			items.push({
+				type: "note",
+				text: fill(copy.filled, { n: recentRows.length, cap: 10 }),
+			});
+		if (overRows.length) {
+			items.push({
+				type: "divider",
+				label: copy.overflow,
+				desc: copy.overflowB30,
+			});
+			overRows.forEach((row, i) => {
+				rows.push(row);
+				const n = num(row.num) || bestRows.length + recentRows.length + i + 1;
+				items.push(
+					songRow(row, {
+						phi: false,
+						index: n - 1,
+						over: true,
+						zebra: i % 2 === 1,
+						titleW,
+						noPush,
+						density,
+						rankPre: "#",
+						rankNum: String(n),
+					}),
+				);
+			});
+		}
+		rksBars(items);
+		return {
+			items,
+			rows,
+			hasPush,
+			mainCount: bestRows.length + recentRows.length,
+		};
+	}
+	const cutoff = crossList ? Number.POSITIVE_INFINITY : hasPhi ? 27 : 30;
 	if (hasPhi) {
 		items.push({
 			type: "band",
@@ -492,9 +701,10 @@ export function tableItems(
 						zebra: i % 2 === 1,
 						titleW,
 						noPush,
+						density,
 					}),
 				);
-			} else items.push(emptyPhiRow(i, i % 2 === 1, copy.emptyPhi));
+			} else items.push(emptyPhiRow(i, i % 2 === 1, copy.emptyPhi, density));
 		}
 		items.push({
 			type: "band",
@@ -520,6 +730,7 @@ export function tableItems(
 				zebra: (over ? i - cutoff : i) % 2 === 1,
 				titleW,
 				noPush,
+				density,
 			}),
 		);
 	});
@@ -529,6 +740,7 @@ export function tableItems(
 			type: "note",
 			text: fill(copy.filled, { n: best.length, cap: cutoff }),
 		});
+	rksBars(items);
 	return { items, rows, hasPush, mainCount: Math.min(best.length, cutoff) };
 }
 
@@ -595,6 +807,7 @@ export function analysisView(
 	raw: unknown,
 	opts: {
 		hasPhi: boolean;
+		phiraPool?: boolean;
 		copy: TableCopy;
 		t: AnalysisCopy;
 		mainCount?: number;
@@ -608,9 +821,7 @@ export function analysisView(
 	const showTags = a.showTags === true;
 	const plotW = (showTags ? HIST.tagsW : HIST.fullW) - HIST.gutter;
 	const bestSlots = slots.filter((slot) => slot.kind !== "phi").length;
-	// getB30AnalysisRecords charts at most #1–#27 but x30 / fc30 show 30 main rows: pad only a short list
 	const truncated = !opts.hasPhi && bestSlots < (opts.mainCount ?? 0);
-	// Fixed capacity so a sparse x30 reads as "2 of 30 filled", not two giant bars
 	const cap = truncated ? slots.length : Math.max(slots.length, 30);
 	const slotW = Math.floor((plotW / cap) * 100) / 100;
 	const barW = Math.max(6, Math.min(24, Math.round(slotW * 0.62)));
@@ -628,16 +839,25 @@ export function analysisView(
 	for (let i = slots.length; i < cap; i++)
 		bars.push({ cls: "is-empty", h: 2, label: "" });
 	const hasPhiBars = bars.some((b) => b.cls === "is-phi");
-	const bestRange = `#1–#${bestSlots}`;
-	const legend = [
-		...(hasPhiBars ? [{ cls: "is-phi", text: "P1–P3" }] : []),
-		{
-			cls: "is-best",
-			text: truncated
-				? fill(opts.copy.legendOf, { range: bestRange, n: opts.mainCount ?? 0 })
-				: bestRange,
-		},
-	];
+	const phiBarCount = bars.filter((b) => b.cls === "is-phi").length;
+	const bestRange = opts.phiraPool ? `B1–B${bestSlots}` : `#1–#${bestSlots}`;
+	const legend = opts.phiraPool
+		? [
+				...(bestSlots ? [{ cls: "is-best", text: bestRange }] : []),
+				...(hasPhiBars ? [{ cls: "is-phi", text: `R1–R${phiBarCount}` }] : []),
+			]
+		: [
+				...(hasPhiBars ? [{ cls: "is-phi", text: "P1–P3" }] : []),
+				{
+					cls: "is-best",
+					text: truncated
+						? fill(opts.copy.legendOf, {
+								range: bestRange,
+								n: opts.mainCount ?? 0,
+							})
+						: bestRange,
+				},
+			];
 	const ta = a.tagAnalysis;
 	const strong = tagList(ta?.strong);
 	const weak = tagList(ta?.weak);
@@ -676,7 +896,6 @@ export function analysisView(
 	};
 }
 
-// Broken here, not by a CSS line clamp (which puts every emoji on its own line)
 export function tipView(tip: string): FittedTip {
 	return fitTip(tip, TIP_W, TIP_PX, 2);
 }
@@ -692,6 +911,34 @@ export function pushKey(items: TableItem[], copy: TableCopy) {
 				sep: i > 0,
 			}))
 		: [];
+}
+
+export function tableHeight(view: {
+	desc: string;
+	items: TableItem[];
+	analysis: unknown;
+}): number {
+	const H = TABLE_H;
+	let h =
+		H.top +
+		H.mast +
+		H.hero +
+		H.by +
+		(view.desc ? H.desc : 0) +
+		H.ledgerTop +
+		H.cols;
+	view.items.forEach((it, i) => {
+		if (it.type === "row") h += it.rowH;
+		else if (it.type === "note") h += H.note;
+		else h += i === 0 ? H.secFirst : H.sec;
+	});
+	if (view.analysis) h += H.analysis;
+	return h + H.foot + H.slack;
+}
+
+export function eyebrow(copy: TableCopy, kind: TableKind): string {
+	const title = copy.title[kind];
+	return `${kind === "x30" ? title : title.toUpperCase()} · ${copy.rksEyebrow.toUpperCase()}`;
 }
 
 function tableKind(kind: string): TableKind {
@@ -715,32 +962,56 @@ export function prepareTable(
 	>[];
 	const showStats = data.hideRecordStats !== true && stats.length > 0;
 	const nameHtml = str(user.PlayerId).trim() || escapeHtml(t.guest);
-	const name = fitName(nameHtml, showStats ? NAME_W.stats : NAME_W.wide);
 	const challengeRank = Math.round(num(user.ChallengeModeRank));
-	const dataText = str(user.data).trim();
+	const rawData = str(user.data).trim();
+	const dataText = rawData && rawData !== "0KiB" ? rawData : "";
+	const nameW = nameWidth({
+		challenge: challengeRank > 0,
+		dataText,
+	});
+	const name = fitName(nameHtml, nameW);
 	const sd = num(data.rksStddev);
-	const { items, rows, hasPush, mainCount } = tableItems(
-		data,
-		kind,
-		copy,
-		t.noPush,
-		kind === "ct30" ? t.ctEmpty : copy.noRows,
-	);
-	const hasAvg = rows.some(
+	const noRows = kind === "ct30" ? t.ctEmpty : copy.noRows;
+	const roomy = tableItems(data, kind, copy, t.noPush, noRows);
+	const hasAvg = roomy.rows.some(
 		(r) => rankLines(r).length || (r.accAvg != null && r.accAvg !== ""),
 	);
-	const hasPhi = kind === "b30" && Array.isArray(data.phi);
+	const phiraPool = kind === "b30" && data.poolMode === "phira";
+	const hasPhi = !phiraPool && kind === "b30" && Array.isArray(data.phi);
+	const analysis = analysisView(data.b30Analysis, {
+		hasPhi,
+		phiraPool,
+		mainCount: roomy.mainCount,
+		copy,
+		t: {
+			slotsUnit: t.histSlotsUnit,
+			validVotes: t.validVotes,
+			tagInsufficient: t.tagInsufficient,
+		},
+	});
+	const desc = phiraPool ? copy.phiraDesc : copy.desc[kind];
+	const fits = (b: { items: TableItem[] }) =>
+		tableHeight({ desc, items: b.items, analysis }) <= TABLE_H.sharpMax;
+	const dense = fits(roomy)
+		? null
+		: tableItems(data, kind, copy, t.noPush, noRows, "dense");
+	const density: Density = dense && fits(dense) ? "dense" : "roomy";
+	const { items, rows, hasPush } = density === "dense" && dense ? dense : roomy;
 	return {
 		kind,
 		copy: kind === "ct30" ? { ...copy, colRks: copy.colGap } : copy,
 		title: copy.title[kind],
-		desc: copy.desc[kind],
+		desc,
+		density,
 		chips: chipTexts(data.chips),
 		saved: str(data.Date),
 		avatar: str(user.avatar),
+		avatarSrc: str(user.avatarSrc),
 		nameHtml,
 		namePx: name.px,
 		nameClip: name.clip,
+		nameW,
+		eyebrow: eyebrow(copy, kind),
 		rks: num(user.rks).toFixed(4),
 		sd: kind === "b30" && sd > 0 ? `±${sd.toFixed(2)}` : "",
 		sdLabel: copy.sdB30,
@@ -748,7 +1019,7 @@ export function prepareTable(
 			challengeRank > 0
 				? { mode: Math.round(num(user.ChallengeMode)), rank: challengeRank }
 				: null,
-		dataText: dataText && dataText !== "0KiB" ? dataText : "",
+		dataText,
 		stats: showStats
 			? stats.slice(0, 4).map((s) => ({
 					title: str(s.title),
@@ -763,16 +1034,7 @@ export function prepareTable(
 		hasAvg,
 		avgLabel: hasAvg ? avgLabel(rows, copy) : "",
 		items,
-		analysis: analysisView(data.b30Analysis, {
-			hasPhi,
-			mainCount,
-			copy,
-			t: {
-				slotsUnit: t.histSlotsUnit,
-				validVotes: t.validVotes,
-				tagInsufficient: t.tagInsufficient,
-			},
-		}),
+		analysis,
 		tagCopy: {
 			title: t.tagAbility,
 			strong: t.strongTags,

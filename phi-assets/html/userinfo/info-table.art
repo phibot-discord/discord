@@ -3,157 +3,184 @@
 <head>
 	<meta charset="utf-8">
 	<title>phi</title>
-	<link rel="stylesheet" href="phi-css://info-base.css">
 </head>
 <body>
-	<div class="ib-bg">
-		{{if background}}<img src="{{background}}">{{/if}}
-		<div class="ib-shade"></div>
-	</div>
-	<div class="ib-root it">
-		<header class="ib-panel it-head">
-			<img class="it-avatar" src="{{_res_path}}html/avatar/{{iv.avatar}}.png">
-			<div class="it-id">
-				<div class="ib-kicker"><div class="ib-kicker-bar"></div><p>{{iv.copy.kicker}}</p></div>
-				<p class="it-name" style="font-size:{{iv.namePx}}px;">{{@iv.nameHtml}}</p>
-			</div>
-			<div class="it-metrics">
-				{{if iv.dataText}}
-				<div class="it-metric">
-					<p class="it-metric-l">{{iv.copy.data}}</p>
-					<p class="it-data">{{iv.dataText}}</p>
-				</div>
-				{{/if}}
-				{{if iv.challenge}}
-				<div class="it-metric">
-					<p class="it-metric-l">{{iv.copy.challenge}}</p>
-					<div class="it-clg">
-						<img src="{{_res_path}}html/otherimg/{{iv.challenge.mode}}.png">
-						<p class="it-clg-n">{{iv.challenge.rank}}</p>
+	<div class="it">
+		<div class="it-band">
+			{{if background}}<img src="{{background}}">{{/if}}
+			<div class="it-band-shade"></div>
+		</div>
+		<div class="it-wrap">
+			<header class="it-head">
+				<div class="it-hero{{if iv.intro}} has-quote{{/if}}">
+					<div class="it-lead">
+						<p class="it-eyebrow">{{iv.copy.kicker}} · {{iv.copy.rksLong}}</p>
+						<p class="it-rks">{{iv.rks}}</p>
 					</div>
+					{{if iv.intro}}
+					<div class="it-quote">
+						<p class="it-eyebrow">{{iv.copy.intro}}</p>
+						<p class="it-quote-t" style="font-size:{{iv.intro.px}}px;line-height:{{Math.round(iv.intro.px * 1.45)}}px;">{{@iv.intro.html}}</p>
+					</div>
+					{{/if}}
 				</div>
-				{{/if}}
-				<div class="it-metric it-metric-rks">
-					<p class="it-metric-l">{{iv.copy.rks}}</p>
-					<p class="it-rks">{{iv.rks}}</p>
-				</div>
-			</div>
-		</header>
-
-		{{if iv.intro}}
-		<p class="it-intro" style="font-size:{{iv.intro.px}}px;line-height:{{Math.round(iv.intro.px * 1.5)}}px;">{{@iv.intro.html}}</p>
-		{{/if}}
-
-		<section class="ib-panel it-table">
-			<div class="it-row it-row-head">
-				<p class="it-c-lv">{{iv.copy.level}}</p>
-				<p class="it-c-n">{{iv.copy.unlocked}}</p>
-				<p class="it-c-n">{{iv.copy.cleared}}</p>
-				<p class="it-c-rate">{{iv.copy.clearRate}}</p>
-				<p class="it-c-n">FC</p>
-				<p class="it-c-n">{{iv.copy.phiShort}}</p>
-				<p class="it-c-score">{{iv.copy.score}}</p>
-				<p class="it-c-n">%</p>
-				<p class="it-c-rks">{{iv.copy.best}}</p>
-				<p class="it-c-rks">{{iv.copy.lowest}}</p>
-			</div>
-			{{each iv.levels lv}}
-			<div class="it-row ib-lv-{{lv.key}}{{lv.empty ? ' is-empty' : ''}}">
-				<div class="it-c-lv it-lv">
-					<p class="ib-chip">{{lv.key}}</p>
-					{{if lv.rating}}<img class="it-rating" src="{{_res_path}}html/otherimg/{{lv.rating}}.png">{{/if}}
-				</div>
-				<div class="it-c-n it-pair"><p>{{lv.unlocked}}</p><p class="it-dim">/ {{lv.total}}</p></div>
-				<p class="it-c-n">{{lv.cleared}}</p>
-				<div class="it-c-rate it-rate">
-					<p>{{lv.clearRate}}</p>
-					<div class="ib-bar"><div class="ib-bar-fill" style="width:{{lv.clearedPct}}%;"></div></div>
-				</div>
-				<p class="it-c-n">{{lv.fc}}</p>
-				<p class="it-c-n it-gold">{{lv.phi}}</p>
-				<p class="it-c-score">{{lv.score}}</p>
-				<p class="it-c-n">{{lv.scorePct}}</p>
-				<p class="it-c-rks">{{lv.best}}</p>
-				<p class="it-c-rks">{{lv.lowest}}</p>
-			</div>
-			{{/each}}
-			<div class="it-row it-row-total">
-				<p class="it-c-lv">{{iv.copy.total}}</p>
-				<div class="it-c-n it-pair"><p>{{iv.totals.unlocked}}</p><p class="it-dim">/ {{iv.totals.total}}</p></div>
-				<p class="it-c-n">{{iv.totals.cleared}}</p>
-				<p class="it-c-rate">{{iv.totals.clearRate}}</p>
-				<p class="it-c-n">{{iv.totals.fc}}</p>
-				<p class="it-c-n it-gold">{{iv.totals.phi}}</p>
-				<p class="it-c-score">{{iv.totals.score}}</p>
-				<p class="it-c-n">{{iv.totals.scorePct}}</p>
-				<p class="it-c-rks"></p>
-				<p class="it-c-rks"></p>
-			</div>
-		</section>
-
-		<section class="it-charts">
-			{{each iv.trends tr}}
-			<div class="ib-panel it-chart">
-				<div class="it-chart-head">
-					<p class="it-chart-t">{{tr.title}}</p>
-					<p class="it-chart-v">{{tr.value}}</p>
-				</div>
-				{{if tr.chart}}
-				<div class="ib-chart">
-					<div class="ib-plot-row">
-						<div class="ib-plot" style="width:{{tr.chart.w}}px;height:{{tr.chart.h}}px;">
-							<svg width="{{tr.chart.w}}" height="{{tr.chart.h}}" viewBox="0 0 {{tr.chart.w}} {{tr.chart.h}}" xmlns="http://www.w3.org/2000/svg">
-								<defs><linearGradient id="fill-tr-{{$index}}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6fd6e8" stop-opacity="0.3"/><stop offset="1" stop-color="#6fd6e8" stop-opacity="0"/></linearGradient></defs>
-								{{each tr.chart.grid y}}<line x1="0" x2="{{tr.chart.w}}" y1="{{y}}" y2="{{y}}" stroke="#ffffff" stroke-opacity="0.08" stroke-width="1"/>{{/each}}
-								<path d="{{tr.chart.area}}" fill="url(#fill-tr-{{$index}})"/>
-								<path d="{{tr.chart.line}}" fill="none" stroke="#6fd6e8" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-								<circle cx="{{tr.chart.last.x}}" cy="{{tr.chart.last.y}}" r="4" fill="#6fd6e8"/>
-							</svg>
+				<div class="it-byline">
+					<div class="it-avatar">{{if iv.avatarSrc}}<img src="{{iv.avatarSrc}}">{{else}}<img src="{{_res_path}}html/avatar/{{iv.avatar}}.png">{{/if}}</div>
+					<p class="it-name" style="font-size:{{iv.namePx}}px;">{{@iv.nameHtml}}</p>
+					{{if iv.challenge}}
+					<div class="it-meta">
+						<p class="it-meta-l">{{iv.copy.challenge}}</p>
+						<div class="it-clg">
+							<img src="{{_res_path}}html/otherimg/{{iv.challenge.mode}}.png">
+							<p class="it-clg-n">{{iv.challenge.rank}}</p>
 						</div>
-						<div class="ib-gutter" style="height:{{tr.chart.h}}px;"><p class="ib-y">{{tr.chart.yTop}}</p><p class="ib-y">{{tr.chart.yBottom}}</p></div>
 					</div>
-					<div class="ib-x" style="width:{{tr.chart.w}}px;">
-						{{each tr.chart.xTicks t}}<p class="ib-x-t ib-x-{{t.anchor}}" style="left:{{t.x}}px;">{{t.label}}</p>{{/each}}
+					{{/if}}
+					{{if iv.dataText}}
+					<div class="it-meta">
+						<p class="it-meta-l">{{iv.copy.data}}</p>
+						<p class="it-data">{{iv.dataText}}</p>
 					</div>
+					{{/if}}
 				</div>
-				{{else}}
-				<p class="ib-empty it-chart-empty">{{iv.copy.noTrend}}</p>
-				{{/if}}
-			</div>
-			{{/each}}
-			<div class="ib-panel it-chart">
-				<div class="it-chart-head">
-					<p class="it-chart-t">{{iv.copy.accTitle}}</p>
-				</div>
-				{{if iv.charts.acc}}
-				<div class="ib-chart">
-					<div class="ib-plot-row">
-						<div class="ib-plot" style="width:{{iv.charts.acc.w}}px;height:{{iv.charts.acc.h}}px;">
-							<svg width="{{iv.charts.acc.w}}" height="{{iv.charts.acc.h}}" viewBox="0 0 {{iv.charts.acc.w}} {{iv.charts.acc.h}}" xmlns="http://www.w3.org/2000/svg">
-								<defs><linearGradient id="fill-acc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f2c45a" stop-opacity="0.26"/><stop offset="1" stop-color="#f2c45a" stop-opacity="0"/></linearGradient></defs>
-								{{each iv.charts.acc.grid y}}<line x1="0" x2="{{iv.charts.acc.w}}" y1="{{y}}" y2="{{y}}" stroke="#ffffff" stroke-opacity="0.08" stroke-width="1"/>{{/each}}
-								<path d="{{iv.charts.acc.area}}" fill="url(#fill-acc)"/>
-								<path d="{{iv.charts.acc.line}}" fill="none" stroke="#f2c45a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-								{{each iv.charts.acc.dots d}}<circle cx="{{d.x}}" cy="{{d.y}}" r="3" fill="#0b1018" stroke="#f2c45a" stroke-width="2"/>{{/each}}
-							</svg>
-						</div>
-						<div class="ib-gutter" style="height:{{iv.charts.acc.h}}px;"><p class="ib-y">{{iv.charts.acc.yTop}}</p><p class="ib-y">{{iv.charts.acc.yBottom}}</p></div>
-					</div>
-					<div class="ib-x" style="width:{{iv.charts.acc.w}}px;">
-						{{each iv.charts.acc.xTicks t}}<p class="ib-x-t ib-x-{{t.anchor}}" style="left:{{t.x}}px;">{{t.label}}</p>{{/each}}
-					</div>
-				</div>
-				{{else}}
-				<p class="ib-empty it-chart-empty">—</p>
-				{{/if}}
-			</div>
-		</section>
+			</header>
 
-		<footer class="ib-foot">
-			<p class="ib-foot-tip">{{if iv.tip}}{{iv.copy.tip}} · {{iv.tip}}{{/if}}</p>
-			<p>{{iv.copy.generated}} {{iv.generated}}</p>
-			<p class="ib-foot-mark">PHIBOT</p>
-		</footer>
+			<section class="it-sec">
+				<div class="it-sec-head">
+					<p class="it-sec-l">{{iv.copy.levels}}</p>
+					<p class="it-sec-note">{{iv.totals.total}} {{iv.copy.charts_}}</p>
+				</div>
+				<div class="it-ledger">
+					<div class="it-row it-row-head">
+						<p class="it-c-lv">{{iv.copy.level}}</p>
+						<p class="it-c-un">{{iv.copy.unlocked}}</p>
+						<p class="it-c-cl">{{iv.copy.cleared}}</p>
+						<p class="it-c-rate">{{iv.copy.clearRate}}</p>
+						<p class="it-c-fc">FC</p>
+						<p class="it-c-phi it-keep">{{iv.copy.phiShort}}</p>
+						<p class="it-c-score">{{iv.copy.score}}</p>
+						<p class="it-c-pct">%</p>
+						<p class="it-c-rks">{{iv.copy.best}}</p>
+						<p class="it-c-rks">{{iv.copy.lowest}}</p>
+					</div>
+					{{each iv.levels lv}}
+					<div class="it-row it-row-lv it-lv-{{lv.key}}{{lv.empty ? ' is-empty' : ''}}">
+						<div class="it-c-lv it-lv">
+							<p class="it-chip">{{lv.key}}</p>
+							{{if lv.rating}}<img class="it-rating" src="{{_res_path}}html/otherimg/{{lv.rating}}.png">{{/if}}
+						</div>
+						<div class="it-c-un it-pair"><p>{{lv.unlocked}}</p><p class="it-of">/ {{lv.total}}</p></div>
+						<p class="it-c-cl">{{lv.cleared}}</p>
+						<div class="it-c-rate it-rate">
+							<p>{{lv.clearRate}}</p>
+							<div class="it-bar"><div class="it-bar-fill" style="width:{{lv.clearedPct}}%;"></div></div>
+						</div>
+						<p class="it-c-fc">{{lv.fc}}</p>
+						<p class="it-c-phi it-gold">{{lv.phi}}</p>
+						<p class="it-c-score">{{lv.score}}</p>
+						<p class="it-c-pct">{{lv.scorePct}}</p>
+						<p class="it-c-rks">{{lv.best}}</p>
+						<p class="it-c-rks it-soft">{{lv.lowest}}</p>
+					</div>
+					{{/each}}
+					<div class="it-row it-row-total{{if iv.totals.empty}} is-empty{{/if}}">
+						<p class="it-c-lv it-total-l">{{iv.copy.total}}</p>
+						<div class="it-c-un it-pair"><p>{{iv.totals.unlocked}}</p><p class="it-of">/ {{iv.totals.total}}</p></div>
+						<p class="it-c-cl">{{iv.totals.cleared}}</p>
+						<div class="it-c-rate it-rate">
+							<p>{{iv.totals.clearRate}}</p>
+							<div class="it-bar"><div class="it-bar-fill" style="width:{{iv.totals.clearedPct}}%;"></div></div>
+						</div>
+						<p class="it-c-fc">{{iv.totals.fc}}</p>
+						<p class="it-c-phi it-gold">{{iv.totals.phi}}</p>
+						<p class="it-c-score">{{iv.totals.score}}</p>
+						<p class="it-c-pct">{{iv.totals.scorePct}}</p>
+						<p class="it-c-rks"></p>
+						<p class="it-c-rks"></p>
+					</div>
+				</div>
+			</section>
+
+			<section class="it-sec">
+				<div class="it-sec-head">
+					<p class="it-sec-l">{{iv.copy.charts}}</p>
+				</div>
+				<div class="it-trends">
+					{{each iv.trends tr}}
+					<div class="it-trend">
+						<div class="it-trend-head">
+							<p class="it-trend-t">{{tr.title}}</p>
+							<p class="it-trend-v">{{tr.value}}</p>
+						</div>
+						{{if tr.chart}}
+						<div class="it-chart">
+							<div class="it-plot-row">
+								<div class="it-plot" style="width:{{tr.chart.w}}px;height:{{tr.chart.h}}px;">
+									<svg width="{{tr.chart.w}}" height="{{tr.chart.h}}" viewBox="0 0 {{tr.chart.w}} {{tr.chart.h}}" xmlns="http://www.w3.org/2000/svg">
+										<defs><linearGradient id="fill-tr-{{$index}}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#efeff5" stop-opacity="0.14"/><stop offset="1" stop-color="#efeff5" stop-opacity="0"/></linearGradient></defs>
+										{{each tr.chart.grid y}}<line x1="0" x2="{{tr.chart.w}}" y1="{{y}}" y2="{{y}}" stroke="#efeff5" stroke-opacity="0.08" stroke-width="1"/>{{/each}}
+										<path d="{{tr.chart.area}}" fill="url(#fill-tr-{{$index}})"/>
+										<path d="{{tr.chart.line}}" fill="none" stroke="#efeff5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+										<circle cx="{{tr.chart.last.x}}" cy="{{tr.chart.last.y}}" r="7" fill="#efeff5" fill-opacity="0.16"/>
+										<circle cx="{{tr.chart.last.x}}" cy="{{tr.chart.last.y}}" r="3.5" fill="#efeff5"/>
+									</svg>
+								</div>
+								<div class="it-gutter" style="height:{{tr.chart.h}}px;"><p class="it-y">{{tr.chart.yTop}}</p><p class="it-y">{{tr.chart.yBottom}}</p></div>
+							</div>
+							<div class="it-x" style="width:{{tr.chart.w}}px;">
+								{{each tr.chart.xTicks t}}<p class="it-x-t it-x-{{t.anchor}}" style="left:{{t.x}}px;">{{t.label}}</p>{{/each}}
+							</div>
+						</div>
+						{{else}}
+						<p class="it-empty">{{iv.copy.noTrend}}</p>
+						{{/if}}
+					</div>
+					{{/each}}
+					<div class="it-trend">
+						<div class="it-trend-head">
+							<p class="it-trend-t">{{iv.copy.accTitle}}</p>
+						</div>
+						{{if iv.charts.acc}}
+						<div class="it-chart">
+							<div class="it-plot-row">
+								<div class="it-plot" style="width:{{iv.charts.acc.w}}px;height:{{iv.charts.acc.h}}px;">
+									<svg width="{{iv.charts.acc.w}}" height="{{iv.charts.acc.h}}" viewBox="0 0 {{iv.charts.acc.w}} {{iv.charts.acc.h}}" xmlns="http://www.w3.org/2000/svg">
+										<defs><linearGradient id="fill-acc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#efeff5" stop-opacity="0.14"/><stop offset="1" stop-color="#efeff5" stop-opacity="0"/></linearGradient></defs>
+										{{each iv.charts.acc.grid y}}<line x1="0" x2="{{iv.charts.acc.w}}" y1="{{y}}" y2="{{y}}" stroke="#efeff5" stroke-opacity="0.08" stroke-width="1"/>{{/each}}
+										<path d="{{iv.charts.acc.area}}" fill="url(#fill-acc)"/>
+										<path d="{{iv.charts.acc.line}}" fill="none" stroke="#efeff5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+										{{each iv.charts.acc.dots d}}<circle cx="{{d.x}}" cy="{{d.y}}" r="3.5" fill="#16161d" stroke="#efeff5" stroke-width="2"/>{{/each}}
+									</svg>
+								</div>
+								<div class="it-gutter" style="height:{{iv.charts.acc.h}}px;"><p class="it-y">{{iv.charts.acc.yTop}}</p><p class="it-y">{{iv.charts.acc.yBottom}}</p></div>
+							</div>
+							<div class="it-x" style="width:{{iv.charts.acc.w}}px;">
+								{{each iv.charts.acc.xTicks t}}<p class="it-x-t it-x-{{t.anchor}}" style="left:{{t.x}}px;">{{t.label}}</p>{{/each}}
+							</div>
+						</div>
+						{{else}}
+						<p class="it-empty">—</p>
+						{{/if}}
+					</div>
+				</div>
+			</section>
+
+			<footer class="it-foot">
+				<div class="it-tip">
+					{{if iv.tip}}
+					<p class="it-tip-l">{{iv.copy.tip}}</p>
+					<p class="it-tip-t">{{iv.tip}}</p>
+					{{/if}}
+				</div>
+				<div class="it-brand">
+					<p class="it-mark">PHIBOT</p>
+					<div class="it-gen">
+						<p class="it-gen-l">{{iv.copy.generated}}</p>
+						<p class="it-gen-v">{{iv.generated}}</p>
+					</div>
+				</div>
+			</footer>
+		</div>
 	</div>
 </body>
 </html>

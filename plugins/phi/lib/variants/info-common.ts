@@ -13,6 +13,7 @@ const COPY = {
 	en: {
 		kicker: "Player profile",
 		rks: "RKS",
+		rksLong: "Ranking score",
 		challenge: "Challenge",
 		data: "Data",
 		intro: "Self-introduction",
@@ -42,6 +43,7 @@ const COPY = {
 	zh: {
 		kicker: "玩家资料",
 		rks: "RKS",
+		rksLong: "RKS",
 		challenge: "课题模式",
 		data: "Data",
 		intro: "个人简介",
@@ -70,6 +72,7 @@ const COPY = {
 	ja: {
 		kicker: "プレイヤープロフィール",
 		rks: "RKS",
+		rksLong: "RKS",
 		challenge: "チャレンジ",
 		data: "Data",
 		intro: "自己紹介",
@@ -106,7 +109,6 @@ function infoCopy(locale: PhiLocale): InfoCopy {
 
 export type ChartBox = { w: number; h: number };
 
-// Width right of each plot that holds its max / min labels
 export const CHART_GUTTER = 84;
 
 export type InfoChart = {
@@ -141,10 +143,17 @@ type InfoLevel = {
 	empty: boolean;
 };
 
+export type NameMeta = {
+	clg: number;
+	dataPad: number;
+	dataPx: number;
+};
+
 export type InfoGeometry = {
 	nameW: number;
 	nameMax: number;
 	nameMin: number;
+	nameMeta?: NameMeta;
 	introW: number;
 	introMaxLines: number;
 	introMax: number;
@@ -153,6 +162,17 @@ export type InfoGeometry = {
 	data: ChartBox;
 	acc: ChartBox;
 };
+
+export function nameMetaW(
+	meta: NameMeta | undefined,
+	challenge: boolean,
+	dataText: string,
+): number {
+	if (!meta) return 0;
+	let w = challenge ? meta.clg : 0;
+	if (dataText) w += meta.dataPad + Math.ceil(textEm(dataText) * meta.dataPx);
+	return w;
+}
 
 function lineCount(text: string, widthPx: number, px: number): number {
 	let lines = 0;
@@ -174,7 +194,6 @@ export function fitIntro(
 		.filter(Boolean)
 		.join("\n");
 	if (!plain) return null;
-	// 10% slack: Latin text measures a little narrower than it renders here
 	const width = widthPx * 0.9;
 	for (let px = opts.max; px >= opts.min; px--) {
 		const lines = lineCount(plain, width, px);
@@ -231,7 +250,6 @@ function shortDate(raw: string): string {
 	return raw.split(" ")[0] ?? raw;
 }
 
-// `segs` are [x1%, y1%, x2%, y2%], y measured up from the range minimum; 8 px of headroom
 export function buildChart(
 	segs: unknown,
 	box: ChartBox,
@@ -292,7 +310,9 @@ export type InfoView = {
 	challenge: { mode: number; rank: number } | null;
 	dataText: string;
 	avatar: string;
+	avatarSrc: string;
 	banner: string;
+	bannerOwn: boolean;
 	intro: { html: string; px: number; lines: number } | null;
 	levels: InfoLevel[];
 	totals: {
@@ -302,8 +322,10 @@ export type InfoView = {
 		fc: number;
 		phi: number;
 		clearRate: string;
+		clearedPct: number;
 		score: string;
 		scorePct: string;
+		empty: boolean;
 	};
 	charts: {
 		rks: InfoChart | null;
@@ -311,6 +333,7 @@ export type InfoView = {
 		acc: InfoChart | null;
 	};
 	trends: { chart: InfoChart | null; title: string; value: string }[];
+	singleTrend: boolean;
 	tip: string;
 	generated: string;
 };
@@ -325,13 +348,17 @@ export function infoView(
 	const user = (data.gameuser ?? {}) as Record<string, unknown>;
 	const nameHtml = str(user.PlayerId) || "—";
 	const namePlain = richPlain(nameHtml).replace(/\n/g, " ").trim() || "—";
-	const namePx = Math.max(
-		geo.nameMin,
-		fitFontPx(namePlain, geo.nameW * 0.92, geo.nameMax),
-	);
 	const mode = Math.round(num(user.ChallengeMode));
 	const rank = Math.round(num(user.ChallengeModeRank));
-	const dataText = str(user.data).trim();
+	const challenge = mode > 0 && rank > 0 ? { mode, rank } : null;
+	const rawData = str(user.data).trim();
+	const dataText = rawData && rawData !== "0KiB" ? rawData : "";
+	const nameW =
+		geo.nameW - nameMetaW(geo.nameMeta, challenge !== null, dataText);
+	const namePx = Math.max(
+		geo.nameMin,
+		fitFontPx(namePlain, nameW * 0.92, geo.nameMax),
+	);
 	const stats = Array.isArray(data.userstats) ? data.userstats : [];
 	const levels: InfoLevel[] = LEVELS.map((key, i) => {
 		const s = (stats[i] ?? {}) as Record<string, unknown>;
@@ -383,8 +410,13 @@ export function infoView(
 			sum((l) => l.cleared),
 			sum((l) => l.unlocked),
 		).toFixed(1)}%`,
+		clearedPct: pct(
+			sum((l) => l.cleared),
+			sum((l) => l.unlocked),
+		),
 		score: fmtInt(realSum),
 		scorePct: maxSum > 0 ? `${((realSum / maxSum) * 100).toFixed(2)}%` : "—",
+		empty: levels.every((l) => l.empty),
 	};
 
 	const rksRange = Array.isArray(data.rks_range) ? data.rks_range : [];
@@ -431,15 +463,34 @@ export function infoView(
 			xTicks: accTicks,
 		}),
 	};
+	const isPhira = data.phira === true;
+	const trends = [
+		{
+			chart: charts.rks,
+			title: copy.rksTrend,
+			value: num(user.rks) > 0 ? num(user.rks).toFixed(4) : "—",
+		},
+		...(isPhira
+			? []
+			: [
+					{
+						chart: charts.data,
+						title: copy.dataTrend,
+						value: dataText || "—",
+					},
+				]),
+	];
 	return {
 		copy,
 		nameHtml,
 		namePx,
 		rks: num(user.rks).toFixed(4),
-		challenge: mode > 0 && rank > 0 ? { mode, rank } : null,
-		dataText: dataText && dataText !== "0KiB" ? dataText : "",
+		challenge,
+		dataText,
 		avatar: str(user.avatar),
+		avatarSrc: str(user.avatarSrc),
 		banner: str(user.backgroundurl),
+		bannerOwn: user.bannerOwn === true && Boolean(str(user.backgroundurl)),
 		intro: fitIntro(str(user.selfIntro), geo.introW, {
 			maxLines: geo.introMaxLines,
 			max: geo.introMax,
@@ -448,18 +499,8 @@ export function infoView(
 		levels,
 		totals,
 		charts,
-		trends: [
-			{
-				chart: charts.rks,
-				title: copy.rksTrend,
-				value: num(user.rks) > 0 ? num(user.rks).toFixed(4) : "—",
-			},
-			{
-				chart: charts.data,
-				title: copy.dataTrend,
-				value: dataText && dataText !== "0KiB" ? dataText : "—",
-			},
-		],
+		trends,
+		singleTrend: trends.length === 1,
 		tip: tips,
 		generated: fCompute.formatDate(now, "YYYY/MM/DD"),
 	};

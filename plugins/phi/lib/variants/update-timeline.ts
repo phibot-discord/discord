@@ -563,21 +563,21 @@ export function chartOf(
 	const dots = (xy.length > CHART_MAX_DOTS ? [] : xy.slice(0, -1))
 		.map(
 			([x, y]) =>
-				`<circle cx="${x}" cy="${y}" r="${r0}" fill="#0d1526" stroke="#5fd4ff" stroke-width="1.8"/>`,
+				`<circle cx="${x}" cy="${y}" r="${r0}" fill="#1c1c24" stroke="#9a97b2" stroke-width="1.6"/>`,
 		)
 		.join("");
 	const svg =
 		`<svg xmlns="http://www.w3.org/2000/svg" width="${CHART_W}" height="${CHART_H}" viewBox="0 0 ${CHART_W} ${CHART_H}">` +
 		`<defs><linearGradient id="tlArea" x1="0" y1="0" x2="0" y2="1">` +
-		`<stop offset="0" stop-color="#5fd4ff" stop-opacity="0.32"/>` +
-		`<stop offset="1" stop-color="#5fd4ff" stop-opacity="0"/></linearGradient></defs>` +
+		`<stop offset="0" stop-color="#efeff5" stop-opacity="0.12"/>` +
+		`<stop offset="1" stop-color="#efeff5" stop-opacity="0"/></linearGradient></defs>` +
 		grid +
 		`<path d="${area}" fill="url(#tlArea)" stroke="none"/>` +
-		`<path d="${d}" fill="none" stroke="#5fd4ff" stroke-opacity="0.22" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>` +
-		`<path d="${d}" fill="none" stroke="#5fd4ff" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>` +
+		`<path d="${d}" fill="none" stroke="#efeff5" stroke-opacity="0.06" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>` +
+		`<path d="${d}" fill="none" stroke="#efeff5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` +
 		dots +
-		`<circle cx="${last[0]}" cy="${last[1]}" r="9" fill="#5fd4ff" fill-opacity="0.22"/>` +
-		`<circle cx="${last[0]}" cy="${last[1]}" r="4.6" fill="#ffffff" stroke="#5fd4ff" stroke-width="2"/>` +
+		`<circle cx="${last[0]}" cy="${last[1]}" r="9" fill="#efeff5" fill-opacity="0.14"/>` +
+		`<circle cx="${last[0]}" cy="${last[1]}" r="4.6" fill="#efeff5" stroke="#1c1c24" stroke-width="2"/>` +
 		`</svg>`;
 	return {
 		single: false,

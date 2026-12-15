@@ -479,6 +479,8 @@ async function updateSaveFor(
 		gamesettings: user.gamesettings,
 		Recordver: user.Recordver,
 		unlocks: user.unlocks,
+		// Hand edits made on the website live in the blob; keep them so a bot sync does not wipe them
+		manualEdits: cached?.manualEdits,
 	});
 	const save = new rt.Save(user as unknown as SavePayload);
 	await Promise.all([
