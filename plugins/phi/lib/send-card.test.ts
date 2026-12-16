@@ -17,11 +17,11 @@ import { POSTED_IMAGE, sendCard } from "./send-card.ts";
 
 const KEYS = {
 	display:
-		"cards/u-flow/b30/01423003740e027d-eb98b7cc69fc5c22bbb36a2cc4f25f77.webp",
+		"cards/u-flow/b30/65ed1ac1f7f1e9d2-9cdaed9b8512a6c7fa309ceb8d4f9337.webp",
 	posted:
-		"cards/u-flow/b30/01423003740e027d-dbea262e956e0d1f778a2e24dc588476.jpg",
-	displayMem: "phi:webCard:png:b30:u-flow:eb98b7cc69fc5c22bbb36a2c",
-	postedMem: "phi:webCard:png:b30:u-flow:dbea262e956e0d1f778a2e24",
+		"cards/u-flow/b30/65ed1ac1f7f1e9d2-6295e1678ed190888d28452f2e50fff3.jpg",
+	displayMem: "phi:webCard:png:b30:u-flow:9cdaed9b8512a6c7fa309ceb",
+	postedMem: "phi:webCard:png:b30:u-flow:6295e1678ed190888d28452f",
 };
 const STALE = "cards/u-flow/b30/0000000000000000-old.jpg";
 const JPEG = Buffer.from("jpeg-bytes");

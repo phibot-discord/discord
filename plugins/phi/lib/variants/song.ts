@@ -182,9 +182,9 @@ const COPY = {
 type Copy = (typeof COPY)["en"];
 
 const CARD_WIDTH = 800;
-const CONTENT_W = CARD_WIDTH - 2 * 32;
-// Jacket 336 × 177 (the 2048 × 1080 art), 28 px gap, text column the rest
-const HERO_TEXT_W = CONTENT_W - 336 - 28;
+const CONTENT_W = CARD_WIDTH - 2 * 24;
+// Jacket 336 × 177 (the 2048 × 1080 art), 16 px gap, text column the rest
+const HERO_TEXT_W = CONTENT_W - 336 - 16;
 const TITLE_MARGIN = 16;
 // 15 px per bin (12 bar + 3 gap), then a gap and the AP column
 export const BIN_W = 15;
@@ -197,8 +197,8 @@ const TICK_W = 60;
 const STRIP_TICK_W = 90;
 // 0 = the worst record (left), 100 = the best (right)
 export const STRIP_W = 600 + AP_GAP + AP_W;
-// Tiles are 2 × 356 with a 24 px gap; 24 px padding each side
-const TILE_TEXT_W = 356 - 48;
+// Tiles are 2 × 374 with a 24 px padding each side
+const TILE_TEXT_W = 374 - 48;
 // Fixed px: Takumi drops % widths inside the AP / FC meters
 const METER_W = 190;
 
@@ -296,8 +296,8 @@ function standingTile(
 	}
 	const pos = `#${fmtCount(place.rank)}`;
 	const of = `/ ${fmtCount(place.of)}`;
-	// The big number gives way to the "/ total" next to it (18 px, 10 px gap)
-	const room = TILE_TEXT_W - textEm(of) * 18 - 10;
+	// The big number gives way to the "/ total" next to it (18 px, 4 px gap)
+	const room = TILE_TEXT_W - textEm(of) * 18 - 4;
 	return {
 		label,
 		ok: true,

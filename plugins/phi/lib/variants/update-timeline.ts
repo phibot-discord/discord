@@ -133,8 +133,8 @@ const BOLD_SLACK = 1.1;
 // Geometry shared with update-timeline.css (CSS px)
 const NAME_W = 404;
 const NAME_H = 100;
-const TITLE_W = 202;
-const TASK_TITLE_W = 228;
+const TITLE_W = 214;
+const TASK_TITLE_W = 218;
 const WAS_PX = 16;
 const SCORE_OLD_W = 56;
 const SCORE_DELTA_W = 58;

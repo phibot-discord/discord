@@ -1,10 +1,10 @@
 :root {
-	--footer-font-size: 16px;
-	--footer-margin-top: 18px;
-	--footer-margin-bottom: 28px;
+	--measure-slack-h: 24px;
+	--b30-tile-w: 360px;
+	--b30-nosignal-w: 330px;
 
-	--b30-title-margin-top: 2rem;
-	--b30-title-margin-bottom: 2rem;
+	--footer-font-size: 16px;
+
 	--b30-title-height: 7rem;
 
 	--b30-avatar-height: 80px;
@@ -15,19 +15,14 @@
 	--b30-rks-height: 24px;
 	--b30-rks-slant: 7px;
 	--b30-rks-font-size: 20.8px;
-	--b30-rks-pad-left: 15px;
-	--b30-rks-pad-right: 11px;
 	--b30-name-font-size: 32px;
-	--b30-name-gap: 12px;
 
 	--b30-clg-left: 180px;
 
 	--b30-databox-bottom: -24px;
 	--b30-databox-left: -6px;
 
-	--b30-songname-pad-top: 0px;
 	--b30-songname-height: auto;
-	--b30-songname-pad-left: 8px;
 	--b30-songname-font-size: 15px;
 	--b30-songname-min-font-size: 8px;
 	--b30-songname-wrap-font-size: 11px;
@@ -37,10 +32,6 @@
 	--b30-stats-val-width: 48px;
 	--b30-stats-table-width: 240px;
 	--b30-stats-table-height: 96px;
-	--b30-stats-row-shift-0: 21px;
-	--b30-stats-row-shift-1: 14px;
-	--b30-stats-row-shift-2: 7px;
-	--b30-stats-row-shift-3: 0px;
 
 	--b30-ill-clip-in: 16%;
 	--b30-ill-clip-out: 84%;
@@ -55,7 +46,7 @@
 	--b30-avg-line-width: 8px;
 	--b30-avg-line-clip-in: 64%;
 	--b30-avg-line-clip-out: 36%;
-	--b30-info-pad-left: 40px;
+	--b30-info-under-w: 28px;
 	--b30-info-width: 60%;
 	--b30-rank-clip-in: 16%;
 	--b30-rank-clip-out: 84%;
@@ -66,18 +57,14 @@
 
 	--update-title-height: 150px;
 	--update-title-width: 100%;
-	--update-title-margin-top: 5%;
-	--update-title-margin-bottom: 5%;
 	--update-panel-width: 38%;
 	--update-panel-height: 90%;
 	--update-chart-width: 50%;
 	--update-chart-height: 90%;
-	--update-tile-gap: 10px;
 	--update-tile-width: 135px;
 	--update-tile-height: 104px;
 	--update-img-height: 72px;
 	--update-axis-width: 1px;
 	--update-axis-color: rgba(255, 255, 255, 0.7);
 	--update-plot-height: 88px;
-	--update-plot-headroom: 12px;
 }

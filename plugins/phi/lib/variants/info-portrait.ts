@@ -7,16 +7,16 @@ export const variant: CardVariant = {
 	prepare: (data, ctx) => ({
 		...data,
 		iv: infoView(data, ctx.locale, {
-			nameW: 552,
+			nameW: 588,
 			nameMax: 34,
 			nameMin: 22,
-			introW: 614,
+			introW: 646,
 			introMaxLines: 7,
 			introMax: 24,
 			introMin: 22,
-			rks: { w: 640, h: 200 },
-			data: { w: 640, h: 200 },
-			acc: { w: 640, h: 200 },
+			rks: { w: 672, h: 200 },
+			data: { w: 672, h: 200 },
+			acc: { w: 672, h: 200 },
 		}),
 	}),
 };

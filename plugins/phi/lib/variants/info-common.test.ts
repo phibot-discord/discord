@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
+import { MEASURE_SLACK_PX } from "../../../../src/render/engine.ts";
 import {
 	buildChart,
 	CHART_GUTTER,
@@ -229,4 +232,15 @@ test("a long name shrinks further when the challenge and data share its line", (
 	);
 	assert.equal(noMeta.namePx, alone.namePx);
 	assert.equal(noMeta.trends[1]?.value, "—");
+});
+
+test("the info cards size the bottom margin with the engine's measure slack", () => {
+	for (const [name, prop] of [
+		["info-table.css", "--it-measure-slack-h"],
+		["info-portrait.css", "--ip-measure-slack-h"],
+	] as const) {
+		const css = readFileSync(join(process.cwd(), "plugins/phi/css", name), "utf8");
+		const m = new RegExp(`${prop}: (\\d+)px;`).exec(css);
+		assert.equal(Number(m?.[1]), MEASURE_SLACK_PX, name);
+	}
 });

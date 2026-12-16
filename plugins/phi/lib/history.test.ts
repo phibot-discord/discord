@@ -77,7 +77,7 @@ test("update card packs date groups into rows of five tiles", async () => {
 	assert.equal(second?.[0]?.date, undefined, "continuation box has no date");
 	assert.equal(second?.[0]?.update_num, 7, "last box of a group counts it");
 	assert.equal(second?.[1]?.update_num, 2);
-	assert.equal(second?.[0]?.width, 2 * 135 + 20 * 2 - 20);
+	assert.equal(second?.[0]?.width, 2 * 135 + 16);
 	const rks = first?.[0]?.song.map((s) => s.rks_new) ?? [];
 	assert.deepEqual(
 		rks,

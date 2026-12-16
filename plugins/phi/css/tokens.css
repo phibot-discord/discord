@@ -1,0 +1,14 @@
+:root {
+	--gap-bond: 4px;
+	--gap-peer: 8px;
+	--gap-row: 12px;
+	--gap-block: 16px;
+	--gap-group: 24px;
+	--gap-part: 32px;
+	--gap-section: 48px;
+
+	--inset-chip: 8px;
+	--inset-cell: 12px;
+	--inset-card: 24px;
+	--inset-page: 48px;
+}

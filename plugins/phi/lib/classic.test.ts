@@ -131,6 +131,8 @@ function fixtureHtml(laidOut: { summary: string; chart: string }): string {
 	);
 }
 
+const CHART_P_RESET = ".histogram-chart p { margin: 0; }";
+
 async function renderTakumi(
 	html: string,
 	width: number,
@@ -160,6 +162,8 @@ async function renderTakumi(
 			format: "png",
 			fontFamilies: fonts.map((f) => f.name),
 			css: [
+				readFileSync(new URL("../css/tokens.css", import.meta.url), "utf8"),
+				CHART_P_RESET,
 				readFileSync(
 					new URL("../../../phi-assets/html/b19/b19.css", import.meta.url),
 					"utf8",

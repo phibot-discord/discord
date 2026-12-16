@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 import { cardCopy } from "../card-i18n.ts";
 import { textEm } from "../text-fit.ts";
-import { lineEm } from "./b19-common.ts";
+import { lineEm, SPACE } from "./b19-common.ts";
 import {
 	analysisView,
 	avgLabel,
+	COLS,
 	chipTexts,
 	DENSITY,
+	edgeRows,
 	eyebrow,
 	fitName,
 	fitRank,
@@ -792,17 +796,36 @@ test("rowHeight and rankNumPx follow the row density", () => {
 	assert.equal(rowHeight({ lines: ["a"], px: 21, clip: false }, "roomy"), 101);
 	assert.equal(
 		rowHeight({ lines: ["a", "b"], px: 21, clip: false }, "roomy"),
-		25 + 2 * 25 + 34,
+		25 + 2 * 25 + 30,
 	);
-	assert.equal(rowHeight({ lines: ["a"], px: 19, clip: false }, "dense"), 64);
+	assert.equal(rowHeight({ lines: ["a"], px: 19, clip: false }, "dense"), 65);
 	assert.equal(
 		rowHeight({ lines: ["a", "b"], px: 19, clip: false }, "dense"),
-		8 + 2 * 23 + 26,
+		9 + 2 * 23 + 26,
 	);
 	assert.equal(rankNumPx("7"), 44);
 	assert.equal(rankNumPx("128"), 32);
 	assert.equal(rankNumPx("7", "dense"), DENSITY.dense.rank.wide);
 	assert.equal(rankNumPx("128", "dense"), DENSITY.dense.rank.long);
+});
+
+test("edgeRows pads only the first and last song of a section", () => {
+	const { items } = tableItems(
+		{ phi: [chart(1), chart(2), chart(3)], b19_list: [chart(4)] },
+		"b30",
+		en,
+		"",
+		en.noRows,
+		"dense",
+	);
+	const row = DENSITY.dense.row;
+	assert.deepEqual(
+		rowsOf(edgeRows(items)).map((r) => r.rowH),
+		[row + SPACE.bond, row, row + SPACE.bond, row + SPACE.bond],
+	);
+	const [, , , , , best, note] = edgeRows(items);
+	assert.match((best as TableRow).cls, /is-first$/);
+	assert.equal(note?.type, "note");
 });
 
 test("prepareTable switches to dense rows only when roomy rows would lose 2x paint", () => {
@@ -825,8 +848,30 @@ test("prepareTable switches to dense rows only when roomy rows would lose 2x pai
 	assert.equal(rows[0]!.rankPx, DENSITY.dense.rank.wide);
 	assert.equal(rows[0]!.titlePx, DENSITY.dense.titleMax);
 	assert.equal(Math.max(...rows.map((r) => r.bar)), 100);
+	const edges = rows.filter((r) => /is-(first|last)/.test(r.cls));
+	assert.equal(edges.length, 6);
+	assert.ok(edges.every((r) => r.rowH === DENSITY.dense.row + SPACE.bond));
+	assert.ok(rowsOf(small.items).every((r) => !/is-(first|last)/.test(r.cls)));
 	const huge = prepareTable(save(99), { kind: "b30", locale: "en" });
 	assert.equal(huge.density, "roomy");
+});
+
+test("the column model and the measure slack match b19-table.css", () => {
+	const css = readFileSync(
+		join(process.cwd(), "plugins/phi/css/b19-table.css"),
+		"utf8",
+	);
+	const px = (pattern: RegExp) => Number(pattern.exec(css)?.[1]);
+	assert.equal(px(/--tbl-rank-w: (\d+)px;/), COLS.rank);
+	assert.equal(px(/--tbl-ill-w: (\d+)px;/), COLS.ill);
+	assert.equal(px(/--tbl-measure-slack-h: (\d+)px;/), TABLE_H.slack);
+	for (const col of ["score", "acc", "rks", "push"] as const)
+		assert.equal(
+			px(new RegExp(`\\n\\.c-${col} \\{\\n\\twidth: (\\d+)px;`)),
+			COLS[col],
+		);
+	assert.equal(px(/\n\.tbl-ana \{[^}]*height: (\d+)px;/), TABLE_H.ana);
+	assert.equal(px(/\n\.tbl-foot \{[^}]*height: (\d+)px;/), TABLE_H.footBox);
 });
 
 test("eyebrow upper-cases the card title except the x30 name", () => {

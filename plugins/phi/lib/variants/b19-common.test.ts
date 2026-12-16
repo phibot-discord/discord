@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { MEASURE_SLACK_PX } from "../../../../src/render/engine.ts";
 import { textEm } from "../text-fit.ts";
 import {
 	barFill,
@@ -12,10 +13,12 @@ import {
 	graphemes,
 	isEmojiImage,
 	lineEm,
+	MEASURE_SLACK,
 	pickTip,
 	pushTier,
 	rankLines,
 	rankParts,
+	SPACE,
 	wrapLines,
 } from "./b19-common.ts";
 
@@ -209,4 +212,32 @@ test("barFill spreads bars across the card's own RKS range and pushTier buckets 
 	assert.equal(pushTier("99.4000%"), "easy");
 	assert.equal(pushTier("99.8000%"), "mid");
 	assert.equal(pushTier("99.9500%"), "hard");
+});
+
+test("SPACE mirrors the card spacing tokens in tokens.css", () => {
+	const css = readFileSync(
+		join(process.cwd(), "plugins/phi/css/tokens.css"),
+		"utf8",
+	);
+	const tokens = Object.fromEntries(
+		[...css.matchAll(/--(gap|inset)-([a-z]+):\s*(\d+)px;/g)].map((m) => [
+			m[1] === "gap"
+				? m[2]
+				: `inset${m[2]![0]!.toUpperCase()}${m[2]!.slice(1)}`,
+			Number(m[3]),
+		]),
+	);
+	assert.deepEqual(tokens, { ...SPACE });
+});
+
+test("the B30 cards size their bottom margin with the engine's measure slack", () => {
+	assert.equal(MEASURE_SLACK, MEASURE_SLACK_PX);
+	for (const [name, prop] of [
+		["b19-table.css", "--tbl-measure-slack-h"],
+		["b19-portrait.css", "--pp-measure-slack-h"],
+	] as const) {
+		const css = readFileSync(join(process.cwd(), "plugins/phi/css", name), "utf8");
+		const m = new RegExp(`${prop}: (\\d+)px;`).exec(css);
+		assert.equal(Number(m?.[1]), MEASURE_SLACK, name);
+	}
 });

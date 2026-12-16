@@ -401,7 +401,7 @@ test("tag ranking sits right of English radar labels and is vertically centered"
 	);
 	assert.match(b19Css, /\.tag-radar-column \{\n\twidth: 280px;/);
 	assert.match(takumiCss, /width: 280px !important;/);
-	assert.match(takumiCss, /padding-top: 4px !important;/);
+	assert.match(takumiCss, /padding-top: var\(--gap-bond\) !important;/);
 	assert.match(takumiCss, /\.histogram-y-ticks \{/);
 	assert.doesNotMatch(takumiCss, /left: -36px/);
 	assert.doesNotMatch(takumiCss, /rotate\(-90deg\)/);
@@ -451,6 +451,7 @@ test("tag ranking sits right of English radar labels and is vertically centered"
 			height: 216,
 			format: "png",
 			css: [
+				readFileSync(new URL("../css/tokens.css", import.meta.url), "utf8"),
 				readFileSync(
 					new URL("../../../phi-assets/html/b19/b19.css", import.meta.url),
 					"utf8",

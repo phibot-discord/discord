@@ -2,6 +2,23 @@ import { fmtCount, fmtTopPercent } from "../leaderboard.ts";
 import type { AccRankBadge } from "../score-avg.ts";
 import { textEm } from "../text-fit.ts";
 
+export const SPACE = {
+	bond: 4,
+	peer: 8,
+	row: 12,
+	block: 16,
+	group: 24,
+	part: 32,
+	section: 48,
+	insetChip: 8,
+	insetCell: 12,
+	insetCard: 24,
+	insetPage: 48,
+} as const;
+
+export const HAIRLINE = 1;
+export const MEASURE_SLACK = 24;
+
 const segmenter =
 	typeof Intl.Segmenter === "function"
 		? new Intl.Segmenter("en", { granularity: "grapheme" })

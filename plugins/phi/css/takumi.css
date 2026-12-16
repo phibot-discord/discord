@@ -4,15 +4,14 @@
 	align-self: stretch !important;
 	width: 100% !important;
 	box-sizing: border-box !important;
-	margin: var(--footer-margin-top) 0 var(--footer-margin-bottom) !important;
-	padding: 0 16px !important;
+	margin: var(--gap-part) 0 0 !important;
+	padding: 0 var(--inset-card) !important;
 	overflow: visible !important;
 	text-align: left !important;
 }
 .tips p {
 	font-size: var(--footer-font-size) !important;
 	line-height: 1.3 !important;
-	margin: 0 !important;
 	font-family: NotoSansSC, PHI, Aldrich, NotoSansJP, sans-serif !important;
 	line-clamp: 2;
 	text-overflow: ellipsis;
@@ -24,7 +23,6 @@ body {
 	background-image: none !important;
 	background-color: #071018 !important;
 	position: relative !important;
-	padding-bottom: 0 !important;
 	box-sizing: border-box !important;
 	font-family: PHI, NotoSansSC, Aldrich, NotoSansJP, sans-serif !important;
 }
@@ -92,8 +90,6 @@ body {
 .dataBox {
 	bottom: var(--b30-databox-bottom) !important;
 	left: var(--b30-databox-left) !important;
-	padding-right: 10px !important;
-	padding-left: 8px !important;
 }
 .recordInfo {
 	height: 112px !important;
@@ -135,14 +131,13 @@ body {
 	clip-path: none !important;
 	overflow: visible !important;
 	background: rgba(0, 0, 0, 0.72) !important;
-	padding: 15px 28px 22px !important;
+	padding: var(--inset-card) !important;
 }
 .histogram-panel {
 	height: 340px !important;
 	clip-path: none !important;
 	overflow: hidden !important;
 	background: rgba(0, 0, 0, 0.72) !important;
-	padding: 15px 28px 22px !important;
 	display: flex !important;
 	flex-direction: column !important;
 }
@@ -151,20 +146,18 @@ body {
 }
 .tag-analysis-panel,
 .histogram-panel {
-	width: calc(50% - 11px) !important;
+	width: calc(50% - var(--gap-group) / 2) !important;
 	flex: none !important;
 }
 .b30-analysis-row {
 	display: flex !important;
 	flex-direction: row !important;
 	align-items: stretch !important;
-	justify-content: space-between !important;
-	gap: 22px !important;
+	gap: var(--gap-group) !important;
 }
 .tag-analysis-body {
 	height: 216px !important;
 	position: relative !important;
-	padding-top: 0 !important;
 	overflow: visible !important;
 }
 .tag-analysis-content {
@@ -172,7 +165,7 @@ body {
 	display: flex !important;
 	flex-direction: row !important;
 	align-items: center !important;
-	gap: 24px !important;
+	gap: var(--gap-group) !important;
 }
 .tag-radar-column {
 	width: 280px !important;
@@ -185,7 +178,7 @@ body {
 	min-width: 0 !important;
 	height: auto !important;
 	align-self: center !important;
-	padding-top: 4px !important;
+	padding-top: var(--gap-bond) !important;
 	display: flex !important;
 	flex-direction: column !important;
 	justify-content: center !important;
@@ -197,7 +190,6 @@ body {
 	flex: none !important;
 	overflow: visible !important;
 	display: block !important;
-	margin-left: 16px !important;
 }
 img.tag-radar-plot,
 .tag-radar-plot,
@@ -210,8 +202,6 @@ img.tag-radar-plot,
 	max-height: 184px !important;
 	display: block !important;
 	flex: none !important;
-	padding: 0 !important;
-	margin: 0 !important;
 	box-sizing: border-box !important;
 	object-fit: fill !important;
 	object-position: center !important;
@@ -227,14 +217,12 @@ img.tag-radar-plot,
 	position: absolute !important;
 }
 .tag-radar-html-name {
-	margin: 0 !important;
 	color: #ffffff !important;
 	font-size: 10px !important;
 	line-height: 1.15 !important;
 	text-wrap-mode: nowrap !important;
 }
 .tag-radar-html-score {
-	margin: 2px 0 0 !important;
 	color: #00b7f0 !important;
 	font-size: 8px !important;
 	line-height: 1 !important;
@@ -245,7 +233,7 @@ img.tag-radar-plot,
 	display: flex !important;
 	flex-direction: row !important;
 	align-items: center !important;
-	gap: 6px !important;
+	gap: var(--gap-bond) !important;
 }
 .tag-rank {
 	width: 16px !important;
@@ -291,8 +279,7 @@ img.tag-radar-plot,
 .histogram-chart {
 	height: 178px !important;
 	width: 100% !important;
-	margin-left: 0 !important;
-	padding-top: 8px !important;
+	padding-top: var(--gap-peer) !important;
 	position: relative !important;
 	overflow: hidden !important;
 	flex: none !important;
@@ -319,7 +306,6 @@ img.tag-radar-plot,
 	height: 164px !important;
 	width: 100% !important;
 	position: relative !important;
-	margin-left: 0 !important;
 	overflow: hidden !important;
 }
 .histogram-scale {
@@ -357,8 +343,7 @@ img.tag-radar-plot,
 	height: 24px !important;
 	width: 100% !important;
 	text-align: center !important;
-	padding: 2px 0 0 !important;
-	margin: 0 !important;
+	padding: var(--gap-bond) 0 0 !important;
 	transform: none !important;
 	display: flex !important;
 	flex-direction: column !important;

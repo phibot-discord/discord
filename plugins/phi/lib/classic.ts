@@ -3,6 +3,7 @@ import { cardCopy } from "./card-i18n.ts";
 import { type LineSeg, percentLineChartSvg } from "./charts.ts";
 import { knobNum } from "./knobs.ts";
 import { fitEm, fitFontPx, splitTwoLines, textEm } from "./text-fit.ts";
+import { SPACE } from "./variants/b19-common.ts";
 import { decodeHtmlEntities } from "./variants/shared.ts";
 import type { CardData, VariantContext } from "./variants/types.ts";
 
@@ -45,18 +46,12 @@ function rksBoxRight(rks: string, sd: string) {
 		textEm(decodeHtmlEntities(rks)) * px +
 		textEm(decodeHtmlEntities(sd)) * px * 0.72;
 	return (
-		knobNum("--b30-rks-left", 153) +
-		knobNum("--b30-rks-pad-left", 15) +
-		text +
-		knobNum("--b30-rks-pad-right", 11)
+		knobNum("--b30-rks-left", 153) + SPACE.insetCell + text + SPACE.insetCell
 	);
 }
 
 function nameStyle(name: string, rks: string, sd: string): string {
-	const left = Math.max(
-		NAME_LEFT,
-		rksBoxRight(rks, sd) + knobNum("--b30-name-gap", 12),
-	);
+	const left = Math.max(NAME_LEFT, rksBoxRight(rks, sd) + SPACE.row);
 	const maxPx = knobNum("--b30-name-font-size", 32);
 	const lines = name
 		.split(/<br\s*\/?>/i)
@@ -71,7 +66,10 @@ function nameStyle(name: string, rks: string, sd: string): string {
 	return `font-size:${px.toFixed(1)}px;padding-left:${shift}px`;
 }
 
-const DATA_BOX = { px: 16, inset: 15 + 15 + 20 + 8 };
+const DATA_BOX = {
+	px: 16,
+	inset: SPACE.insetCell + SPACE.insetCell + 20 + SPACE.peer,
+};
 
 function dataLine(data: unknown): string {
 	const line = String(data ?? "").trim();
@@ -100,7 +98,14 @@ function titleFitter() {
 
 const RANK_BADGES_W = 305;
 const RANK_BAND_W = 156;
-const RANK_BADGE = { pad: 23, bandPad: 25, next: 6, tag: 5, of: 4, pct: 9 };
+const RANK_BADGE = {
+	pad: SPACE.insetCell + SPACE.insetChip,
+	bandPad: SPACE.insetCell + SPACE.insetChip + 3,
+	next: SPACE.peer,
+	tag: SPACE.bond,
+	of: SPACE.bond,
+	pct: SPACE.peer,
+};
 type RankBadgeText = {
 	band: boolean;
 	tag: string;

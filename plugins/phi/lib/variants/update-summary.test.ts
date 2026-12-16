@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
+import { MEASURE_SLACK_PX } from "../../../../src/render/engine.ts";
 import type { Catalog } from "../catalog.ts";
 import { fCompute } from "../fcompute.ts";
 import type { UpdateBox, UpdateTile } from "../history.ts";
@@ -421,27 +424,27 @@ test("rks line vertices and sparkline come from the percent segments", () => {
 		{ x: 100, y: 100 },
 	]);
 	const svg = sparkline(pts);
-	assert.match(svg, /^<svg [^>]*width="143" height="30"/);
+	assert.match(svg, /^<svg [^>]*width="152" height="30"/);
 	assert.match(
 		svg,
-		/d="M5\.00 25\.00 L71\.50 17\.00 L138\.00 5\.00" fill="none"/,
+		/d="M5\.00 25\.00 L76\.00 17\.00 L147\.00 5\.00" fill="none"/,
 	);
 	assert.doesNotMatch(svg, /stroke-dasharray/);
 	// Period from vertex 1: vertex 0 is a dimmed lead-in on the first 20%; y spans only the plotted values
 	const from = sparkline(pts, 1);
 	assert.match(
 		from,
-		/d="M5\.00 25\.00 L31\.60 17\.00" fill="none"[^>]*stroke-opacity/,
+		/d="M5\.00 25\.00 L33\.40 17\.00" fill="none"[^>]*stroke-opacity/,
 	);
-	assert.match(from, /d="M31\.60 0 L31\.60 30"[^>]*stroke-dasharray/);
-	assert.match(from, /d="M31\.60 17\.00 L138\.00 5\.00" fill="none"/);
+	assert.match(from, /d="M33\.40 0 L33\.40 30"[^>]*stroke-dasharray/);
+	assert.match(from, /d="M33\.40 17\.00 L147\.00 5\.00" fill="none"/);
 	assert.match(
 		sparkline(pts, 2),
-		/d="M31\.60 5\.00 L138\.00 5\.00" fill="none"/,
+		/d="M33\.40 5\.00 L147\.00 5\.00" fill="none"/,
 	);
 	assert.match(
 		sparkline(linePoints([[0, 50, 100, 50]])),
-		/d="M5\.00 15\.00 L138\.00 15\.00" fill="none"/,
+		/d="M5\.00 15\.00 L147\.00 15\.00" fill="none"/,
 	);
 	assert.equal(sparkline([]), "");
 	assert.equal(sparkline(linePoints([[1, 2]])), "");
@@ -802,7 +805,7 @@ test("summary view: new φ titles, list φ rows and per-sync bars", () => {
 	);
 	assert.equal(many[1]!.more, "+1");
 	assert.ok(many[1]!.title.lines[0]!.endsWith("…"));
-	assert.ok(textEm(many[1]!.title.lines[0]!) * many[1]!.title.px <= 131);
+	assert.ok(textEm(many[1]!.title.lines[0]!) * many[1]!.title.px <= 140);
 });
 
 test("summary view: empty history whose B30 still moved", () => {
@@ -845,4 +848,14 @@ test("prepare keeps the card data and resolves songs through the runtime", async
 	const row = out.us.movement.sides[0]!.rows[0]!;
 	assert.equal(row.title.lines[0], "Song A");
 	assert.equal(row.chip.level, "15.8");
+});
+
+test("the summary card sizes the bottom margin with the engine's measure slack", () => {
+	for (const [name, prop] of [
+		["update-summary.css", "--us-measure-slack-h"],
+	] as const) {
+		const css = readFileSync(join(process.cwd(), "plugins/phi/css", name), "utf8");
+		const m = new RegExp(`${prop}: (\\d+)px;`).exec(css);
+		assert.equal(Number(m?.[1]), MEASURE_SLACK_PX, name);
+	}
 });

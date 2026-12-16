@@ -61,7 +61,7 @@ body {
 .ib-kicker {
 	display: flex;
 	align-items: center;
-	gap: 10px;
+	gap: var(--gap-peer);
 	color: var(--ib-accent);
 	font-size: 14px;
 	letter-spacing: 3px;
@@ -77,8 +77,8 @@ body {
 .ib-section {
 	display: flex;
 	align-items: center;
-	gap: 12px;
-	margin: 0 0 14px;
+	gap: var(--gap-peer);
+	margin: 0 0 var(--gap-row);
 	color: var(--ib-text-2);
 	font-size: 15px;
 	letter-spacing: 2px;
@@ -102,7 +102,7 @@ body {
 	align-items: center;
 	justify-content: center;
 	height: 28px;
-	padding: 0 12px;
+	padding: 0 var(--inset-cell);
 	color: #ffffff;
 	font-family: var(--ib-num);
 	font-size: 16px;
@@ -169,7 +169,7 @@ body {
 	flex-direction: column;
 	justify-content: space-between;
 	width: 84px;
-	padding: 0 0 0 10px;
+	padding: 0 0 0 var(--gap-peer);
 }
 
 .ib-y {
@@ -183,7 +183,7 @@ body {
 .ib-x {
 	position: relative;
 	height: 22px;
-	margin-top: 6px;
+	margin-top: var(--gap-peer);
 }
 
 .ib-x-t {
@@ -207,7 +207,7 @@ body {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	padding: 24px;
+	padding: var(--inset-card);
 	color: var(--ib-text-3);
 	font-size: 15px;
 	text-align: center;
@@ -217,7 +217,7 @@ body {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 24px;
+	gap: var(--gap-group);
 	color: var(--ib-text-3);
 	font-size: 13px;
 }

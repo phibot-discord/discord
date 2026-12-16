@@ -1,6 +1,7 @@
 {{extend defaultLayout}}
 {{block 'css'}}
 
+<link rel="stylesheet" href="phi-css://tokens.css">
 <link rel="stylesheet" href="{{_res_path}}html/update/update.css">
 <link rel="stylesheet" href="phi-css://knobs.css">
 <link rel="stylesheet" href="phi-css://takumi.css">
@@ -40,7 +41,7 @@
             <div class="svg-box">
                 {{if rks_history[0]}}
                 {{if rec}}
-                <div class="value_box" style="height:102px;width:52px;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-end;flex:none;margin:0"><p style="font-size:10px;margin:0;color:#fff">{{rks_range[1].toFixed(4)}}</p><p style="font-size:10px;margin:0;color:#fff">{{rks_range[0].toFixed(4)}}</p>
+                <div class="value_box" style="height:102px;width:52px;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-end;flex:none"><p style="font-size:10px;color:#fff">{{rks_range[1].toFixed(4)}}</p><p style="font-size:10px;color:#fff">{{rks_range[0].toFixed(4)}}</p>
                 </div>
                 {{else}}
                 <div class="value_box">
@@ -63,7 +64,7 @@
                         </svg>{{/if}}
                     </div>
                     {{if rec}}
-                    <div class="date_box" style="width:100%;height:20px;display:flex;flex-direction:row;justify-content:space-between;align-items:center;overflow:visible"><p style="font-size:8px;margin:0;white-space:nowrap;color:#fff">{{rks_date[0]}}</p><p style="font-size:8px;margin:0;white-space:nowrap;color:#fff">{{rks_date[1]}}</p>
+                    <div class="date_box" style="width:100%;height:20px;display:flex;flex-direction:row;justify-content:space-between;align-items:center;overflow:visible"><p style="font-size:8px;white-space:nowrap;color:#fff">{{rks_date[0]}}</p><p style="font-size:8px;white-space:nowrap;color:#fff">{{rks_date[1]}}</p>
                     </div>
                     {{else}}
                     <div class="date_box">
@@ -81,45 +82,45 @@
     {{if rec}}
     <div class="record_box">
         {{if task_data && (task_data[0]||task_data[1]||task_data[2]||task_data[3]||task_data[4])}}
-        <div class="title_box" style="display:flex;flex-direction:row;align-items:flex-end;justify-content:flex-start;width:780px;overflow:visible">
-            <div class="box_title" style="flex:0 0 755px;width:755px;max-width:755px;min-width:755px;height:32px;position:relative;display:flex;flex-direction:row;align-items:center;margin:0 10px;overflow:visible;clip-path:none">
+        <div class="title_box" style="display:flex;flex-direction:row;align-items:flex-end;justify-content:flex-start;width:776px;overflow:visible">
+            <div class="box_title" style="flex:0 0 739px;width:739px;max-width:739px;min-width:739px;height:32px;position:relative;display:flex;flex-direction:row;align-items:center;overflow:visible;clip-path:none">
                 <div class="box_title-right-down" style="background-color:#fff382;position:absolute;left:0;right:0;bottom:0;height:4px;min-height:4px;width:100%;border-radius:2px;overflow:hidden;line-height:4px;font-size:1px;color:#fff382">.</div>
-                <div class="box_title-left" style="background-color:#fff382;width:auto;min-width:160px;height:24px;padding:0 10px;display:flex;align-items:center;justify-content:center;overflow:visible;border-radius:4px;z-index:1"><p name="pvis" style="font-size:11px;white-space:nowrap;color:#fff;margin:0">Task_table</p>
+                <div class="box_title-left" style="background-color:#fff382;width:auto;min-width:160px;height:24px;display:flex;align-items:center;justify-content:center;overflow:visible;border-radius:4px;z-index:1"><p name="pvis" style="font-size:11px;white-space:nowrap;color:#fff">Task_table</p>
                 </div>
-                <div class="box_title-right" style="position:absolute;right:4px;top:0;width:auto;height:22px;display:flex;align-items:center;z-index:1"><p name="pvis" style="font-size:10px;white-space:nowrap;color:#fff;margin:0">{{task_time}}</p>
+                <div class="box_title-right" style="position:absolute;right:4px;top:0;width:auto;height:22px;display:flex;align-items:center;z-index:1"><p name="pvis" style="font-size:10px;white-space:nowrap;color:#fff">{{task_time}}</p>
                 </div>
             </div>
         </div>
-        <div class="song_box" style="display:flex;flex-direction:row;justify-content:flex-start;flex-wrap:nowrap;overflow:visible;padding:8px 0 14px;width:780px">
+        <div class="song_box" style="display:flex;flex-direction:row;justify-content:flex-start;flex-wrap:nowrap;overflow:visible;width:776px">
             {{each task_data song}}
             {{if song}}
-            <div class="abox" style="width:135px;height:104px;flex:none;position:relative;margin:0 10px;overflow:hidden;border-radius:5px;background:rgba(0,0,0,0.45)">
+            <div class="abox" style="width:135px;height:104px;flex:none;position:relative;overflow:hidden;border-radius:5px;background:rgba(0,0,0,0.45)">
                 <div class="imgbox" style="width:135px;height:72px;position:relative;overflow:hidden"><img style="width:135px;height:72px;object-fit:cover;display:block" src="{{song.illustration}}" alt="{{song.song}}">
                 </div>
                 <div class="infobox" style="position:absolute;top:0;left:0;width:135px;height:104px;display:flex;flex-direction:column;justify-content:space-between">
                     {{if song.finished}}
                     <div class="namebox_ed" style="height:20px;width:135px;flex:none;display:flex;flex-direction:row;align-items:center;background:rgba(255,217,0,0.72)">
-                        <div class="songsname" style="position:relative;width:auto;flex:1;height:18px;min-width:0;display:flex;align-items:center;justify-content:center"><p name="pvis" style="font-size:{{song.titlePx}}px;white-space:nowrap;overflow:hidden;margin:0;text-align:center;color:#fff">{{song.song}}</p>
+                        <div class="songsname" style="position:relative;width:auto;flex:1;height:18px;min-width:0;display:flex;align-items:center;justify-content:center"><p name="pvis" style="font-size:{{song.titlePx}}px;white-space:nowrap;overflow:hidden;text-align:center;color:#fff">{{song.song}}</p>
                         </div>
                     </div>
                     {{else}}
                     <div class="namebox_un" style="height:20px;width:135px;flex:none;display:flex;flex-direction:row;align-items:center;background:rgba(255,0,0,0.72)">
-                        <div class="songsname" style="position:relative;width:auto;flex:1;height:18px;min-width:0;display:flex;align-items:center;justify-content:center"><p name="pvis" style="font-size:{{song.titlePx}}px;white-space:nowrap;overflow:hidden;margin:0;text-align:center;color:#fff">{{song.song}}</p>
+                        <div class="songsname" style="position:relative;width:auto;flex:1;height:18px;min-width:0;display:flex;align-items:center;justify-content:center"><p name="pvis" style="font-size:{{song.titlePx}}px;white-space:nowrap;overflow:hidden;text-align:center;color:#fff">{{song.song}}</p>
                         </div>
                     </div>
                     {{/if}}
                     {{if song.finished}}
-                    <div class="songsinfo_ed" style="height:32px;width:135px;flex:none;margin-top:auto;position:relative;background:rgba(255,217,0,0.78);display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;padding:2px 4px;box-sizing:border-box">
-                        <div class="rank" style="position:static;transform:none;flex:none;margin-right:4px"><p style="font-size:11px;color:rgba(255,255,255,0.8);margin:0;line-height:1.1">{{song.request.rank}}</p>
+                    <div class="songsinfo_ed" style="height:32px;width:135px;flex:none;position:relative;background:rgba(255,217,0,0.78);display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;box-sizing:border-box">
+                        <div class="rank" style="position:static;transform:none;flex:none"><p style="font-size:11px;color:rgba(255,255,255,0.8);line-height:1.1">{{song.request.rank}}</p>
                         </div>
-                        <div class="score" style="position:static;width:auto;flex:none"><p style="font-size:11px;margin:0;color:#fff;line-height:1.1">{{song.request.value}}</p>
+                        <div class="score" style="position:static;width:auto;flex:none"><p style="font-size:11px;color:#fff;line-height:1.1">{{song.request.value}}</p>
                         </div>
                     </div>
                     {{else}}
-                    <div class="songsinfo_un" style="height:32px;width:135px;flex:none;margin-top:auto;position:relative;background:rgba(255,0,0,0.78);display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;padding:2px 4px;box-sizing:border-box">
-                        <div class="rank" style="position:static;transform:none;flex:none;margin-right:4px"><p style="font-size:11px;color:rgba(255,255,255,0.8);margin:0;line-height:1.1">{{song.request.rank}}</p>
+                    <div class="songsinfo_un" style="height:32px;width:135px;flex:none;position:relative;background:rgba(255,0,0,0.78);display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;box-sizing:border-box">
+                        <div class="rank" style="position:static;transform:none;flex:none"><p style="font-size:11px;color:rgba(255,255,255,0.8);line-height:1.1">{{song.request.rank}}</p>
                         </div>
-                        <div class="score" style="position:static;width:auto;flex:none"><p style="font-size:11px;margin:0;color:#fff;line-height:1.1">{{song.request.value}}</p>
+                        <div class="score" style="position:static;width:auto;flex:none"><p style="font-size:11px;color:#fff;line-height:1.1">{{song.request.value}}</p>
                         </div>
                     </div>
                     {{/if}}
@@ -132,25 +133,25 @@
 
 
         {{each box_line time_line}}
-        <div class="title_box" style="display:flex;flex-direction:row;align-items:flex-end;justify-content:flex-start;width:780px;overflow:visible">
+        <div class="title_box" style="display:flex;flex-direction:row;align-items:flex-end;justify-content:flex-start;width:776px;overflow:visible">
             {{each time_line date}}
-            <div class="box_title" style="flex:0 0 {{date.width}}px;width:{{date.width}}px;max-width:{{date.width}}px;min-width:{{date.width}}px;height:32px;position:relative;display:flex;flex-direction:row;align-items:center;margin:0 10px;overflow:visible;clip-path:none">
+            <div class="box_title" style="flex:0 0 {{date.width}}px;width:{{date.width}}px;max-width:{{date.width}}px;min-width:{{date.width}}px;height:32px;position:relative;display:flex;flex-direction:row;align-items:center;overflow:visible;clip-path:none">
                 <div class="box_title-right-down" style="background-color:{{date.color}};position:absolute;left:0;right:0;bottom:0;height:4px;min-height:4px;width:100%;border-radius:2px;overflow:hidden;line-height:4px;font-size:1px;color:{{date.color}}">.</div>
                 {{if date.date}}
-                <div class="box_title-left" style="background-color:{{date.color}};width:auto;min-width:160px;height:24px;padding:0 10px;display:flex;align-items:center;justify-content:center;overflow:visible;border-radius:4px;z-index:1"><p name="pvis" style="font-size:11px;white-space:nowrap;color:#fff;margin:0">{{date.date}}</p>
+                <div class="box_title-left" style="background-color:{{date.color}};width:auto;min-width:160px;height:24px;display:flex;align-items:center;justify-content:center;overflow:visible;border-radius:4px;z-index:1"><p name="pvis" style="font-size:11px;white-space:nowrap;color:#fff">{{date.date}}</p>
                 </div>
                 {{/if}}
                 {{if date?.update_num > 1}}
-                <div class="box_title-right" style="position:absolute;right:4px;top:0;width:auto;height:22px;display:flex;align-items:center;z-index:1"><p name="pvis" style="font-size:10px;white-space:nowrap;color:#fff;margin:0">Updated × {{date.update_num}}</p>
+                <div class="box_title-right" style="position:absolute;right:4px;top:0;width:auto;height:22px;display:flex;align-items:center;z-index:1"><p name="pvis" style="font-size:10px;white-space:nowrap;color:#fff">Updated × {{date.update_num}}</p>
                 </div>
                 {{/if}}
             </div>
             {{/each}}
         </div>
-        <div class="song_box" style="display:flex;flex-direction:row;justify-content:flex-start;flex-wrap:nowrap;overflow:visible;padding:8px 0 14px;width:780px">
+        <div class="song_box" style="display:flex;flex-direction:row;justify-content:flex-start;flex-wrap:nowrap;overflow:visible;width:776px">
             {{each time_line date}}
             {{each date.song song}}
-            <div class="abox" style="width:135px;height:104px;flex:none;position:relative;margin:0 10px;overflow:hidden;border-radius:5px;background:rgba(0,0,0,0.45)">
+            <div class="abox" style="width:135px;height:104px;flex:none;position:relative;overflow:hidden;border-radius:5px;background:rgba(0,0,0,0.45)">
                 <div class="imgbox" style="width:135px;height:72px;position:relative;overflow:hidden"><img style="width:135px;height:72px;object-fit:cover;display:block" src="{{song.illustration}}" alt="{{song.song}}">
                 </div>
                 {{if song.isB19}}
@@ -159,16 +160,16 @@
                 </div>
                 {{/if}}
                 <div class="infobox" style="position:absolute;top:0;left:0;width:135px;height:104px;display:flex;flex-direction:column;justify-content:space-between">
-                    <div class="namebox" style="height:20px;width:135px;flex:none;display:flex;flex-direction:row;align-items:center;padding:0 3px;box-sizing:border-box;background:rgba(0,0,0,0.62)">
+                    <div class="namebox" style="height:20px;width:135px;flex:none;display:flex;flex-direction:row;align-items:center;padding:0 0 0 var(--gap-bond);box-sizing:border-box;background:rgba(0,0,0,0.62)">
                         {{if song.Rating}}
                         <div class="new-box" style="width:18px;height:18px;flex:none;display:flex;align-items:center;justify-content:center">
                             <img src="{{_res_path}}html/otherimg/{{song.Rating}}.png" alt="{{song.Rating}}">
                         </div>
                         {{/if}}
-                        <div class="songsname" style="position:relative;width:auto;flex:1;height:18px;min-width:0;display:flex;align-items:center;justify-content:center"><p name="pvis" style="font-size:{{song.titlePx}}px;white-space:nowrap;overflow:hidden;margin:0;text-align:center;color:#fff">{{song.song}}</p>
+                        <div class="songsname" style="position:relative;width:auto;flex:1;height:18px;min-width:0;display:flex;align-items:center;justify-content:center"><p name="pvis" style="font-size:{{song.titlePx}}px;white-space:nowrap;overflow:hidden;text-align:center;color:#fff">{{song.song}}</p>
                         </div>
                     </div>
-                    <div style="height:32px;width:135px;background:rgba(0,0,0,0.82);display:flex;flex-direction:column;justify-content:center;padding:2px 5px;box-sizing:border-box"><p style="margin:0;padding:0;font-size:11px;color:#ffffff;line-height:14px">{{song.rank}}  {{song.score_new}}</p><p style="margin:0;padding:0;font-size:10px;color:#ffffff;line-height:13px">{{song.accText}}%{{if song.rks_new}}  {{song.rks_new.toFixed(4)}}{{/if}}</p></div>
+                    <div style="height:32px;width:135px;background:rgba(0,0,0,0.82);display:flex;flex-direction:column;justify-content:center;padding:0 var(--gap-bond);box-sizing:border-box"><p style="font-size:11px;color:#ffffff;line-height:14px">{{song.rank}}  {{song.score_new}}</p><p style="font-size:10px;color:#ffffff;line-height:13px">{{song.accText}}%{{if song.rks_new}}  {{song.rks_new.toFixed(4)}}{{/if}}</p></div>
                 </div>
             </div>
             {{/each}}

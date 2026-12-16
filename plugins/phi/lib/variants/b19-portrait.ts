@@ -8,10 +8,13 @@ import {
 	barRange,
 	type FittedTip,
 	fitTip,
+	HAIRLINE,
+	MEASURE_SLACK,
 	pickTip,
 	pushTier,
 	type RankParts,
 	rankLines,
+	SPACE,
 } from "./b19-common.ts";
 import {
 	decodeHtmlEntities as decodeEntities,
@@ -28,23 +31,28 @@ import type { CardData, CardVariant, VariantContext } from "./types.ts";
 
 export { nameLines, truncateEm };
 
+const CARD_W = 640;
+const PANEL_W = CARD_W - 2 * SPACE.insetCard;
+const AVATAR_W = 64;
+const BADGE_BAND_H = 36;
+
 export const GEOMETRY = {
-	cardW: 640,
-	nameW: 512,
-	infoW: 336,
-	peerMarkW: 13,
+	cardW: CARD_W,
+	nameW: PANEL_W - AVATAR_W - SPACE.block,
+	infoW: PANEL_W - 52 - SPACE.row - 176 - SPACE.block,
+	peerMarkW: 8 + SPACE.bond,
 	plotW: 540,
 	plotH: 184,
 	xLabelW: 60,
-	panelW: 592,
+	panelW: PANEL_W,
 	tagNameW: 172,
 	chipTextW: 114,
-	kickerW: 592,
-	kickerGap: 8,
-	chipPadW: 26,
-	rankTagGapW: 8,
-	rankGapW: 6,
-	rankPctGapW: 14,
+	kickerW: PANEL_W,
+	kickerGap: SPACE.peer,
+	chipPadW: 2 * SPACE.insetChip + 2 * HAIRLINE,
+	rankTagGapW: SPACE.bond,
+	rankGapW: SPACE.bond,
+	rankPctGapW: SPACE.peer,
 	tipW: 392,
 } as const;
 
@@ -67,43 +75,59 @@ const RANK_NUM_PX = { wide: 40, long: 28 };
 const SLACK = 0.95;
 const BOLD_SLACK = 0.88;
 
+const SEC_LINE = 18 + SPACE.row + HAIRLINE;
+
 export const HEIGHTS = {
-	headTop: 40,
+	headTop: BADGE_BAND_H + SPACE.row,
 	mast: 24,
-	chipsTop: 14,
-	chipLineGap: 8,
-	chipPad: 8,
-	rksTop: 10,
+	chipsTop: SPACE.row,
+	chipLineGap: SPACE.peer,
+	chipPad: 2 * SPACE.bond + 2 * HAIRLINE,
+	rksTop: SPACE.row,
 	rks: 112,
-	byTop: 22,
-	avatar: 64,
-	meta: 40,
-	stats: 182,
-	listTop: 40,
-	legend: 40,
-	section: 55,
-	sectionFirst: 29,
-	empty: 128,
+	byTop: SPACE.block,
+	avatar: AVATAR_W,
+	meta: SPACE.bond + 34,
+	stats: SPACE.block + 34 + 3 * 40,
+	listTop: SPACE.section,
+	legend: 20,
+	section: SPACE.part + SEC_LINE,
+	sectionFirst: SEC_LINE,
 	none: 140,
-	analysisTop: 48,
-	analysisHead: 29,
-	summary: 84,
-	histogram: 268,
-	tagsTop: 69,
-	tagsMeta: 22,
-	tagsCols: 43,
+	analysisTop: SPACE.section,
+	analysisHead: SEC_LINE,
+	summary: SPACE.row + 60,
+	histogram: SPACE.block + 184 + SPACE.bond + 16 + SPACE.row + 18,
+	tagsTop: SPACE.part + SEC_LINE,
+	tagsMeta: SPACE.bond + 18,
+	tagsCols: SPACE.row + 18 + SPACE.peer + HAIRLINE,
 	tagRow: 41,
-	noteTop: 14,
+	tagPad: 2 * SPACE.peer + HAIRLINE,
+	noteTop: SPACE.block,
 	noteLine: 24,
-	msgTop: 18,
+	msgTop: SPACE.row,
 	msgLine: 28,
-	foot: 101,
-	tipHead: 22,
-	brand: 44,
-	slack: 24,
+	foot: SPACE.section + HAIRLINE + SPACE.row + SPACE.insetCard - MEASURE_SLACK,
+	tipHead: 16 + SPACE.bond,
+	brand: 20 + SPACE.bond + 18,
+	slack: MEASURE_SLACK,
 	rows: {
-		normal: { pad: 25, jacket: 99, l2: 34, l3: 28, bar: 11, peer: 24 },
-		compact: { pad: 15, jacket: 81, l2: 31, l3: 26, bar: 8, peer: 22 },
+		normal: {
+			pad: 2 * SPACE.row + HAIRLINE,
+			jacket: 99,
+			l2: SPACE.bond + 28,
+			l3: SPACE.bond + 26,
+			bar: SPACE.peer + 2,
+			peer: SPACE.bond + 22,
+		},
+		compact: {
+			pad: 2 * SPACE.peer + HAIRLINE,
+			jacket: 81,
+			l2: SPACE.bond + 28,
+			l3: 26,
+			bar: SPACE.bond + 2,
+			peer: 22,
+		},
 	},
 };
 const TIP_PX = [18, 16, 15];
@@ -1104,11 +1128,13 @@ export function estimateHeight(v: ViewParts, compact = false): number {
 	if (v.stats) h += H.stats;
 	h += H.listTop;
 	const charts = v.rows.filter((r) => r.type === "chart").length;
-	if (charts) h += H.legend;
+	const lead = v.rows[0]?.type;
+	if (charts)
+		h += H.legend + (lead === "chart" || lead === "empty" ? SPACE.row : 0);
 	for (const r of v.rows) {
 		if (r.type === "chart") h += chartRowHeight(r, compact);
 		else if (r.type === "empty") h += row.pad + row.jacket;
-		else h += r.first ? H.sectionFirst : H.section;
+		else h += r.first && !charts ? H.sectionFirst : H.section;
 	}
 	if (!charts) h += H.none;
 	const a = v.analysis;
@@ -1120,7 +1146,7 @@ export function estimateHeight(v: ViewParts, compact = false): number {
 			if (a.tagsOk) {
 				h += H.tagsCols;
 				for (const pair of a.tagPairs)
-					h += Math.max(H.tagRow, pair.lines * lineH(a.tagPx, 1.2) + 17);
+					h += Math.max(H.tagRow, pair.lines * lineH(a.tagPx, 1.2) + H.tagPad);
 				if (a.tagNote)
 					h +=
 						H.noteTop +

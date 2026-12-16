@@ -36,19 +36,18 @@
 	--lineColor: #ffd25e;
 }
 .accAvg.accRank {
-	padding: 0 9px 0 14px !important;
+	padding: 0 var(--inset-chip) 0 var(--inset-cell) !important;
 }
 .accRank p {
-	margin: 0 !important;
 	font-size: 12px !important;
 	line-height: 17px !important;
 	white-space: nowrap !important;
 }
 .accRank .accRankOf {
-	margin-left: 4px !important;
+	margin-left: var(--gap-bond) !important;
 }
 .accRank .accRankPct {
-	margin-left: 9px !important;
+	margin-left: var(--gap-peer) !important;
 }
 .accRank .accRankPct.accRankLead {
 	margin-left: 0 !important;
@@ -76,7 +75,6 @@
 	top: 2px !important;
 	right: 0 !important;
 	left: auto !important;
-	padding-right: 8px !important;
 	border-right: 3px solid var(--lineColor) !important;
 	clip-path: polygon(100% 0, 100% 100%, 0 100%, 5px 0) !important;
 }
@@ -87,7 +85,7 @@
 	font-size: 10px !important;
 }
 .accRank .accRankTag {
-	margin-right: 5px !important;
+	margin-right: var(--gap-bond) !important;
 	color: #b8c3d0 !important;
 }
 .accRankPos {
@@ -116,7 +114,6 @@
 	left: var(--b30-num-left) !important;
 	width: var(--b30-num-width) !important;
 	height: var(--b30-num-height) !important;
-	margin: 0 !important;
 	z-index: 6 !important;
 	display: flex !important;
 	align-items: center !important;
@@ -134,7 +131,6 @@
 .num p {
 	font-size: var(--b30-num-font-size) !important;
 	line-height: 1 !important;
-	margin: 0 !important;
 	color: #111 !important;
 	text-align: center !important;
 	white-space: nowrap !important;
@@ -169,9 +165,6 @@
 	flex-direction: column !important;
 	align-items: center !important;
 	justify-content: center !important;
-	gap: 0 !important;
-	margin-left: 0 !important;
-	padding: 1px 0 !important;
 	box-sizing: border-box !important;
 	clip-path: polygon(
 		100% 0,
@@ -183,7 +176,6 @@
 .org,
 .rel {
 	height: auto !important;
-	margin: 0 !important;
 	width: 100% !important;
 	box-sizing: border-box !important;
 	display: flex !important;
@@ -205,7 +197,6 @@
 	font-size: 10px !important;
 	line-height: 1.25 !important;
 	color: #fff !important;
-	margin: 0 !important;
 	text-align: center !important;
 	white-space: nowrap !important;
 }
@@ -222,8 +213,8 @@
 	top: 5px !important;
 
 	width: var(--b30-info-width) !important;
-	margin-left: 0 !important;
-	padding: 0 12px 0 var(--b30-info-pad-left) !important;
+	padding: 0 var(--inset-chip) 0
+		calc(var(--b30-info-under-w) + var(--inset-chip)) !important;
 	box-sizing: border-box !important;
 	overflow: hidden !important;
 }
@@ -234,13 +225,9 @@
 	align-items: center !important;
 	width: 100% !important;
 	height: auto !important;
-	gap: 2px !important;
-	margin: 0 !important;
+	gap: var(--gap-bond) !important;
 }
 .songname {
-	margin: 0 !important;
-	padding-top: var(--b30-songname-pad-top) !important;
-	padding-left: var(--b30-songname-pad-left) !important;
 	box-sizing: border-box !important;
 	height: var(--b30-songname-height) !important;
 	width: 100% !important;
@@ -258,7 +245,6 @@
 	line-height: 1.15 !important;
 	max-width: 100% !important;
 	text-align: center !important;
-	margin: 0 !important;
 }
 .songname.songname-wrap {
 	flex-direction: column !important;
@@ -277,7 +263,6 @@
 	flex: none !important;
 }
 .chengji {
-	margin-left: 0 !important;
 	width: 100% !important;
 	height: auto !important;
 	display: flex !important;
@@ -291,7 +276,7 @@
 	align-items: center !important;
 	justify-content: center !important;
 	width: 100% !important;
-	gap: 4px !important;
+	gap: var(--gap-bond) !important;
 }
 .Rating {
 	position: relative !important;
@@ -310,7 +295,6 @@
 	flex: none !important;
 }
 .score p {
-	margin: 0 !important;
 	text-align: center !important;
 }
 .acc-box {
@@ -319,7 +303,7 @@
 	align-items: center !important;
 	justify-content: center !important;
 	width: 100% !important;
-	gap: 8px !important;
+	gap: var(--gap-bond) !important;
 	height: auto !important;
 }
 .acc,
@@ -331,8 +315,8 @@
 }
 .acc p,
 .suggest p {
-	margin: 0 !important;
 	text-align: center !important;
+	white-space: nowrap !important;
 }
 .songinfo .line {
 	display: none !important;
@@ -340,14 +324,17 @@
 
 .cross-empty {
 	flex: 1 1 100%;
-	margin: 6px 35px 24px;
-	padding: 20px 28px;
+	margin-right: var(--gap-group);
+	padding: var(--inset-card);
 	background-color: rgba(0, 0, 0, 0.55);
 	border-left: 6px solid #ffffff;
 	box-sizing: border-box;
 }
+.tips {
+	padding: 0 var(--gap-group) 0 var(--inset-page) !important;
+}
+
 .cross-empty p {
-	margin: 0;
 	font-size: 22px;
 	line-height: 1.4;
 	color: #ffffff;

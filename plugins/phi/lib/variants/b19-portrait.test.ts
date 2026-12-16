@@ -697,8 +697,8 @@ test("buildRows gives a row with both populations two rank lines, the ±0.05 one
 test("fitRank shrinks to 15 px, then drops the record count", () => {
 	const lineW = (r: ReturnType<typeof fitRank>) =>
 		(textEm(r.pos) * r.px) / 0.88 +
-		(r.showOf ? textEm(r.of) * r.px + 6 : 0) +
-		14 +
+		(r.showOf ? textEm(r.of) * r.px + GEOMETRY.rankGapW : 0) +
+		GEOMETRY.rankPctGapW +
 		textEm(r.pct) * r.px;
 	const big = {
 		pos: "#1,234,567",
@@ -801,7 +801,7 @@ test("buildView in rank mode: Rank legend, no population note, a rank line per b
 		{ ...data, phi: [chart(0)], b19_list: [chart(1), chart(2)] },
 		ctx("b30"),
 	).pv;
-	assert.equal(estimateHeight(pv) - estimateHeight(bare), 2 * 24);
+	assert.equal(estimateHeight(pv) - estimateHeight(bare), 2 * 26);
 	const band = badge({ pos: "#12", tag: "±0.05" });
 	const both = buildView(
 		{
@@ -813,7 +813,7 @@ test("buildView in rank mode: Rank legend, no population note, a rank line per b
 		},
 		ctx("b30"),
 	).pv;
-	assert.equal(estimateHeight(both) - estimateHeight(bare), 3 * 24);
+	assert.equal(estimateHeight(both) - estimateHeight(bare), 3 * 26);
 	assert.equal(estimateHeight(pv, true) - estimateHeight(bare, true), 2 * 22);
 });
 
@@ -899,9 +899,9 @@ test("estimateHeight matches the measured layout; compact only rescues 2x paint"
 		b30Save(33, (i) => ([5, 18, 20, 23].includes(i) ? wrapped : `Song ${i}`)),
 		ctx("b30"),
 	).pv;
-	assert.equal(estimateHeight(real), 6013);
+	assert.equal(estimateHeight(real), 5935);
 	assert.equal(real.compact, false);
-	assert.equal(estimateHeight(real) - estimateHeight(real, true), 36 * 18);
+	assert.equal(estimateHeight(real) - estimateHeight(real, true), 36 * 16);
 	const long = "Compute It With Some Devilish Alcoholic Steampunk Engines";
 	const tall = buildView(
 		b30Save(33, () => long, true),
@@ -909,7 +909,7 @@ test("estimateHeight matches the measured layout; compact only rescues 2x paint"
 	).pv;
 	assert.ok(estimateHeight(tall) > 6460);
 	assert.ok(estimateHeight(tall, true) <= 6460);
-	assert.equal(estimateHeight(tall) - estimateHeight(tall, true), 36 * 18);
+	assert.equal(estimateHeight(tall) - estimateHeight(tall, true), 36 * 16);
 	assert.equal(wantsCompact(tall), true);
 	assert.equal(tall.compact, true);
 	const huge = buildView(

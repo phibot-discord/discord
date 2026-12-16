@@ -194,27 +194,27 @@ export type SummaryCopy = (typeof COPY)["en"];
 
 // Geometry the text fitting relies on; keep in step with update-summary.css
 export const CARD_WIDTH = 800;
-const NAME_W = 420;
-const GAIN_TITLE_W = 206;
-// Full-width gain tile (fewer than 3 tiles): 736 − 312 jacket − 46 padding
-const WIDE_TITLE_W = 374;
-const ROW_TITLE_W = 244;
-const MOVE_TITLE_W = 246;
-const BEST_TITLE_W = 143;
+const NAME_W = 436;
+const GAIN_TITLE_W = 210;
+// Full-width gain tile (fewer than 3 tiles)
+const WIDE_TITLE_W = 408;
+const ROW_TITLE_W = 272;
+const MOVE_TITLE_W = 250;
+const BEST_TITLE_W = 152;
 /** Synthesized weights and Aldrich run wider than text-fit's table */
 const SLACK = 0.92;
 
 const TOP_GAINS_FULL = 6;
 const TOP_GAINS_MIN = 3;
 const MOVE_ROWS = 6;
-const SPARK_W = 143;
+const SPARK_W = 152;
 const SPARK_H = 30;
 /** Share of the sparkline width given to the dimmed stretch before the period */
 const SPARK_LEAD = 0.2;
 const SYNC_BARS = 30;
 const BAR_W = 12;
 const PHI_TITLES = 2;
-const PHI_TITLE_W = 131;
+const PHI_TITLE_W = 140;
 
 export type FitText = { px: number; lines: string[] };
 export type Chip = { rank: string; cls: string; level: string };
@@ -853,7 +853,7 @@ export function phiTitles(changes: ChartChange[]) {
 	const rest = phis.length - shown.length;
 	return shown.map((c, i) => {
 		const more = rest > 0 && i === shown.length - 1 ? `+${rest}` : "";
-		const room = more ? Math.ceil((textEm(more) * 12) / SLACK) + 6 : 0;
+		const room = more ? Math.ceil((textEm(more) * 12) / SLACK) + 8 : 0;
 		return {
 			title: fitTitle(c.newest.song || "?", PHI_TITLE_W - room, {
 				max: 12,
